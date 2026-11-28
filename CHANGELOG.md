@@ -1,3 +1,13 @@
+# 3.15.0 · Etiquetas QR de equipos · 28 de noviembre de 2026
+
+- Etiqueta QR de 90 × 55 mm por equipo: QR con corrección de errores alta y el logo de la empresa al centro, TAG, nombre, marca y modelo, nombre de la empresa y el texto «Escanea para ver el historial del equipo». Colores de la marca de la empresa. Módulo puro `public/js/equipment-label.js` (todo texto escapado; solo se acepta un logo en data URL de imagen; los logos subidos a la nube se convierten antes para que el archivo sea autocontenido).
+- Acciones: «Imprimir etiqueta», «Descargar SVG» y «Descargar PNG» (1063 × 650 px, 300 ppp). Nueva «Imprimir etiquetas QR» en «Equipos e historial»: hoja A4 con 8 etiquetas por página para los equipos elegidos.
+- El QR apunta a la dirección desde la que se genera la etiqueta (`…/#equipment=ID`): hay que generarla desde la dirección definitiva de la plataforma. Se verifica en las pruebas que el QR con logo se lee con el mismo lector de la app.
+- Al abrir un QR con la cámara del teléfono: si el equipo aún no está en el dispositivo, se espera la sincronización (hasta 20 s) y, si no aparece, se explica qué hacer (iniciar sesión o revisar la empresa).
+- Ficha del equipo: nueva sección «Mantenimiento programado» con las próximas visitas y las últimas realizadas.
+- Sin migración D1, sin cambios en IndexedDB ni en la sincronización.
+- 288 pruebas automáticas superadas y 37 pruebas de navegador superadas.
+
 # 3.14.0 · Vista general según el rol · 24 de noviembre de 2026
 
 - Administrador, supervisor y modo local: panel «Qué requiere atención» con las visitas abiertas vencidas, las de hoy y las sin técnico en la semana (en ámbar cuando hay vencidas o sin técnico), las 3 más atrasadas y acceso al Planner.

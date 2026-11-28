@@ -1,10 +1,16 @@
-# SOLIS Field Pro 3.14.0
+# SOLIS Field Pro 3.15.0
 
 Plataforma para informes técnicos, diagnósticos, evaluaciones de terreno, propuestas y seguimiento de intervenciones. Conserva el trabajo local y sincroniza con Cloudflare al recuperar conexión, con la aplicación abierta.
 
-**Si ya está publicada, empieza por [ACTUALIZAR_v3.14.0.md](ACTUALIZAR_v3.14.0.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
+**Si ya está publicada, empieza por [ACTUALIZAR_v3.15.0.md](ACTUALIZAR_v3.15.0.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
 
 Para una instalación nueva, copia `wrangler.example.jsonc` como `wrangler.jsonc` y sigue [docs/GITHUB_CLOUDFLARE.md](docs/GITHUB_CLOUDFLARE.md).
+
+## Novedades 3.15.0
+
+- **Etiquetas QR de equipos con tu logo:** cada equipo genera una etiqueta de 90 × 55 mm (QR con el logo al centro, TAG, nombre, marca/modelo y empresa). Imprímela, descárgala en SVG o PNG, o imprime una hoja A4 con 8 etiquetas desde «Equipos e historial → Imprimir etiquetas QR».
+- **Escanear abre el historial:** al escanear el QR con la cámara del teléfono se abre el equipo con sus informes, hallazgos, acciones y ahora su **mantenimiento programado** (próximas visitas y últimas realizadas). Si el equipo aún no está en el dispositivo, la app espera la sincronización y avisa qué hacer.
+- Solo interfaz: sin migraciones ni cambios de sincronización.
 
 ## Novedades 3.14.0
 

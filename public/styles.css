@@ -152,3 +152,7 @@
 .home-alert{border-color:#e2b24e}.home-alert>b{color:#a8620a}
 .home-visit{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}.home-visit small{display:block;color:#6c8792;margin-top:2px}.home-visit .btn{flex:none;min-height:44px}
 @media(max-width:600px){.home-tiles{gap:8px}.home-tiles .stat-card{padding:12px}.home-visit{flex-wrap:wrap}.home-visit .btn{width:100%}}
+/* 3.15: etiquetas QR de equipos */
+.label-preview svg{width:100%;max-width:420px;height:auto;display:block;margin:0 auto;border-radius:6px;box-shadow:0 1px 6px #0002}.label-tools{margin:0 0 16px}.label-pick{max-height:320px;overflow:auto;margin:10px 0 14px;display:grid;gap:6px}.label-pick .check{display:flex;gap:10px;align-items:center;min-height:36px}
+#label-sheet{display:none}
+@media print{@page{size:A4;margin:10mm}body.printing-labels>*:not(#label-sheet){display:none!important}body.printing-labels{background:#fff}body.printing-labels #label-sheet{display:grid;grid-template-columns:repeat(2,90mm);gap:5mm 6mm}.label-cell{break-inside:avoid;page-break-inside:avoid}.label-cell svg{display:block}}
