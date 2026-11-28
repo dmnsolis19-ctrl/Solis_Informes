@@ -1314,3 +1314,55 @@ test('la Vista general muestra al responsable qué requiere atención y al técn
   assert.deepEqual(page.errors, []);
   await context.close();
 });
+
+test('la etiqueta QR lleva el logo, se puede descargar e imprimir, y al escanearla se abre el historial del equipo', async () => {
+  const {context, page} = await newPage({acceptDownloads: true});
+  await openApp(page);
+  await createCompany(page, 'Etiquetas SpA');
+  const ids = await page.evaluate(async () => {
+    const db = await import('/js/store.js'), {newCatalog} = await import('/js/catalogs.js'), {localDate} = await import('/js/domain.js');
+    const company = (await db.all('companies'))[0], canvas = document.createElement('canvas'); canvas.width = canvas.height = 64;
+    const g = canvas.getContext('2d'); g.fillStyle = '#e17055'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#fff'; g.fillRect(16, 16, 32, 32);
+    await db.saveEntity('companies', Object.assign(company, {logo: canvas.toDataURL('image/png')}));
+    const asset = Object.assign(newCatalog('equipment', company.id), {name: 'Bomba Etiqueta', tag: 'EQ-QR1', brand: 'Marca', model: 'M-1'}); await db.saveEntity('equipment', asset);
+    await db.saveEntity('equipment', Object.assign(newCatalog('equipment', company.id), {name: 'Segundo equipo', tag: 'EQ-QR2'}));
+    await db.saveEntity('workOrders', Object.assign(newCatalog('workOrders', company.id), {name: 'Visita etiqueta', type: 'Orden de trabajo', planId: 'plan-q', equipmentId: asset.id, dueDate: localDate(), status: 'Planificada'}));
+    return {id: asset.id};
+  });
+  await page.reload({waitUntil: 'networkidle'});
+  await page.locator('nav').getByText('Equipos e historial', {exact: true}).click();
+  await page.getByRole('button', {name: 'Imprimir etiquetas QR'}).click();
+  await page.locator('#label-sheet-form').waitFor();
+  assert.equal(await page.locator('#label-sheet-form [name=labelIds]').count(), 2);
+  await page.evaluate(() => { window.__printed = null; window.print = () => { window.__printed = {cells: document.querySelectorAll('#label-sheet .label-cell').length, body: document.body.classList.contains('printing-labels')}; window.dispatchEvent(new Event('afterprint')); }; });
+  await page.locator('#label-sheet-form [name=labelIds]').nth(1).uncheck();
+  await page.getByRole('button', {name: 'Imprimir etiquetas', exact: true}).click();
+  await eventually(async () => assert.deepEqual(await page.evaluate(() => window.__printed), {cells: 1, body: true}));
+  assert.equal(await page.locator('#label-sheet').count(), 0, 'la hoja de impresión se limpia al terminar');
+  // Etiqueta individual: se dibuja el SVG, se lee el QR con el mismo lector de la app y debe decir la dirección del equipo.
+  await page.evaluate(id => { location.hash = ''; return id; }, ids.id);
+  const decoded = await page.evaluate(async id => {
+    const {labelSvg, labelData} = await import('/js/equipment-label.js'), {equipmentQR, qrSvg} = await import('/js/field-tools.js'), {decodeQR} = await import('/js/vendor/jsqr.js'), db = await import('/js/store.js');
+    const company = (await db.all('companies'))[0], item = (await db.all('equipment')).find(x => x.id === id), url = equipmentQR(id, location.origin);
+    const svg = labelSvg(labelData(item, company, url, company.logo));
+    const img = new Image(); await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = URL.createObjectURL(new Blob([svg], {type: 'image/svg+xml'})); });
+    const canvas = document.createElement('canvas'); canvas.width = 1063; canvas.height = 650; const g = canvas.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 1063, 650); g.drawImage(img, 0, 0, 1063, 650);
+    const data = g.getImageData(0, 0, 1063, 650); return {text: decodeQR(data.data, 1063, 650)?.data || '', url, hasLogo: svg.includes('<image')};
+  }, ids.id);
+  assert.equal(decoded.hasLogo, true);
+  assert.equal(decoded.text, decoded.url, 'el QR con el logo al centro se sigue leyendo');
+  await page.goto(page.url().split('#')[0] + '#equipment=' + ids.id);
+  await page.reload({waitUntil: 'networkidle'});
+  const dialog = page.locator('.modal');
+  await dialog.getByText('EQ-QR1 · Bomba Etiqueta').waitFor();
+  await dialog.getByText('Mantenimiento programado').waitFor();
+  await dialog.getByText('Visita etiqueta').waitFor();
+  await dialog.getByRole('button', {name: 'Etiqueta QR'}).click();
+  await page.locator('.label-preview svg image').waitFor();
+  const [svgDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', {name: 'Descargar SVG'}).click()]);
+  assert.equal(svgDownload.suggestedFilename(), 'Etiqueta_EQ-QR1.svg');
+  const [pngDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', {name: 'Descargar PNG'}).click()]);
+  assert.equal(pngDownload.suggestedFilename(), 'Etiqueta_EQ-QR1.png');
+  assert.deepEqual(page.errors, []);
+  await context.close();
+});
