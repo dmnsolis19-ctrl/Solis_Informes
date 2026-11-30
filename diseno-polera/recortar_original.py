@@ -22,12 +22,43 @@ def decontaminar(a, alfa, blanco=250.0):
     return np.clip(c, 0, 255)
 
 
+_sr = None
+
+
+def super_resolucion(rgb):
+    """Reduce ruido JPEG y amplía x4 con IA (EDSR), por bloques para ahorrar memoria."""
+    global _sr
+    import cv2
+    if _sr is None:
+        _sr = cv2.dnn_superres.DnnSuperResImpl_create()
+        _sr.readModel("/tmp/claude-0/EDSR_x4.pb")
+        _sr.setModel("edsr", 4)
+    bgr = cv2.cvtColor(np.clip(rgb, 0, 255).astype(np.uint8), cv2.COLOR_RGB2BGR)
+    bgr = cv2.fastNlMeansDenoisingColored(bgr, None, 4, 4, 5, 15)
+    h, w = bgr.shape[:2]
+    t, m = 96, 12
+    out = np.zeros((h * 4, w * 4, 3), np.uint8)
+    for y in range(0, h, t):
+        for x in range(0, w, t):
+            y0, x0 = max(0, y - m), max(0, x - m)
+            y1, x1 = min(h, y + t + m), min(w, x + t + m)
+            up = _sr.upsample(np.ascontiguousarray(bgr[y0:y1, x0:x1]))
+            oy, ox = (y - y0) * 4, (x - x0) * 4
+            hh, ww = min(t, h - y) * 4, min(t, w - x) * 4
+            out[y * 4:y * 4 + hh, x * 4:x * 4 + ww] = up[oy:oy + hh, ox:ox + ww]
+    return cv2.cvtColor(out, cv2.COLOR_BGR2RGB)
+
+
 def guardar(nombre, rgb, alfa):
     h, w = alfa.shape
-    out = np.dstack([rgb, alfa * 255]).astype(np.uint8)
-    img = Image.fromarray(out, "RGBA").resize((w * ESC, h * ESC), Image.LANCZOS)
-    img = img.filter(ImageFilter.UnsharpMask(radius=2, percent=60, threshold=2))
-    img.save(f"original_recortado/{nombre}.png")
+    rgb_up = super_resolucion(rgb)
+    alfa_img = Image.fromarray((np.clip(alfa, 0, 1) * 255).astype(np.uint8)).resize((w * ESC, h * ESC), Image.BICUBIC)
+    alfa_up = np.asarray(alfa_img).astype(float) / 255
+    # bordes más definidos: curva de contraste suave sobre la transparencia
+    alfa_up = np.clip((alfa_up - .5) * 1.6 + .5, 0, 1)
+    out = np.dstack([rgb_up, alfa_up * 255]).astype(np.uint8)
+    img = Image.fromarray(out, "RGBA")
+    img.save(f"original_recortado/{nombre}_HD.png")
     print(nombre, img.size)
 
 
