@@ -35,7 +35,7 @@ alup=cv2.resize(alfa,(w*4,h*4),interpolation=cv2.INTER_CUBIC)
 alup=np.clip((alup-.5)*1.6+.5,0,1)
 ping=Image.fromarray(np.dstack([rgbup,alup*255]).astype(np.uint8),"RGBA")
 ping=ping.crop(ping.split()[3].point(lambda v:255 if v>10 else 0).getbbox())
-print("pingüino",ping.size)
+ping.save("pinguino_recortado.png"); print("pingüino",ping.size)
 
 W,H=1600,2400
 # fondo celeste con degradado
