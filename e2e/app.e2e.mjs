@@ -1411,3 +1411,21 @@ test('marcar una fotografía con flecha, círculo, recuadro, número y texto cre
   assert.deepEqual(page.errors, []);
   await context.close();
 });
+
+test('una fotografía que no se puede leer no impide agregar las demás y explica qué hacer', async () => {
+  const {context, page} = await newPage();
+  await openApp(page);
+  await createCompany(page);
+  await page.getByText('Nuevo informe').first().click();
+  await page.getByText('Almacenamiento con baterías y gestión de energía').click();
+  await page.locator('button').filter({hasText: 'Evidencias'}).first().click();
+  const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 300; const g = c.getContext('2d'); g.fillStyle = '#336699'; g.fillRect(0, 0, 400, 300); return c.toDataURL('image/png').split(',')[1]; });
+  const heic = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(200, 7)]);
+  await page.setInputFiles('#photos-input', [{name: 'IMG_0007.jpg', mimeType: 'image/jpeg', buffer: heic}, {name: 'buena.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64')}]);
+  const toast = page.locator('#toast.visible');
+  await eventually(async () => { const text = await toast.innerText(); assert.match(text, /Se agregaron 1 de 2 fotografías\. .*IMG_0007\.jpg.*HEIC/s); assert.doesNotMatch(text, /source image/i); });
+  await eventually(async () => assert.equal(await page.locator('.photo-card').count(), 1), {timeout: 10000});
+  assert.equal(await page.locator('#photos-input').inputValue(), '', 'el selector queda listo para elegir otra vez la misma foto');
+  assert.deepEqual(page.errors, []);
+  await context.close();
+});
