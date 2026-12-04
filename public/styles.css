@@ -156,3 +156,23 @@
 .label-preview svg{width:100%;max-width:420px;height:auto;display:block;margin:0 auto;border-radius:6px;box-shadow:0 1px 6px #0002}.label-tools{margin:0 0 16px}.label-pick{max-height:320px;overflow:auto;margin:10px 0 14px;display:grid;gap:6px}.label-pick .check{display:flex;gap:10px;align-items:center;min-height:36px}
 #label-sheet{display:none}
 @media print{@page{size:A4;margin:10mm}body.printing-labels>*:not(#label-sheet){display:none!important}body.printing-labels{background:#fff}body.printing-labels #label-sheet{display:grid;grid-template-columns:repeat(2,90mm);gap:5mm 6mm}.label-cell{break-inside:avoid;page-break-inside:avoid}.label-cell svg{display:block}}
+/* 3.16: marcado de fotografías (flecha, círculo, recuadro, número, texto) */
+.annotate-bar{display:flex;flex-wrap:wrap;gap:8px 14px;margin:10px 0}.annotate-group{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.annotate-btn{min-height:40px;padding:0 12px;border:1px solid var(--line,#d5dde2);background:#fff;color:#243844;border-radius:8px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}.annotate-btn.active{background:#0e7a66;border-color:#0e7a66;color:#fff}.annotate-btn:disabled{opacity:.45;cursor:default}
+.annotate-color{width:36px;height:36px;border-radius:50%;border:2px solid #c3ced4;background:var(--swatch);cursor:pointer;padding:0}.annotate-color.active{outline:3px solid #0e7a66;outline-offset:2px}
+.annotate-btn:focus-visible,.annotate-color:focus-visible{outline:3px solid #1e88e5;outline-offset:2px}
+.annotation-canvas-wrap{position:relative;display:flex;justify-content:center;background:#e9eef1;border-radius:8px;overflow:hidden}.annotation-canvas-wrap canvas{max-width:100%;height:auto;touch-action:none;cursor:crosshair;display:block}
+.annotation-text{position:absolute;min-width:150px;max-width:70%;font:700 18px Arial,Helvetica,sans-serif;padding:4px 8px;border:2px solid #0e7a66;border-radius:6px;background:#fffffff2;transform:translate(0,-2px)}
+@media(max-width:600px){.annotate-bar{gap:8px}.annotate-btn{flex:1 1 auto}.annotate-color{width:40px;height:40px}}
+/* 3.16: legibilidad mínima: ningún texto visible baja de 11 px (12 px en botones) */
+html body :is(.template-type,.pill,.hero-kicker,.eyebrow,.queue-type,.app-footer span,.stat-card p,.summary-line span,.summary-line b,.panel-heading p,.editor-tabs button,.ops-table th,.sync-status-card p,.editor-bottom span,.service-row small,.document-summary span,.document-summary p,.readiness span,.readiness p,.section-heading span,.panel>div>span){font-size:11.5px}
+html body :is(.btn.small,.btn.full,.text-btn,.library-toolbar .btn,.editor-save .btn,.document-summary .text-btn,.document-summary .btn,.btn.primary.small span,.btn.secondary.small span){font-size:12.5px}
+html body .stat-card h3{font-size:12px}html body .stat-card p{line-height:1.5}
+html body :is(.document-summary>.eyebrow,.section-heading .eyebrow,.app-footer>span:last-child,.app-footer>span,.dashboard-grid .ops-table th){font-size:11.5px}
+html body .document-summary .text-btn{font-size:12.5px}
+/* 3.16: detalles — la sombra del menú solo existe con el menú abierto; el aviso queda sobre la barra inferior; botones con respuesta táctil */
+@media(max-width:980px){.sidebar{box-shadow:none}.sidebar.open{box-shadow:12px 0 50px #133a4e33}#toast{bottom:84px}}
+@media(max-width:980px){html body .btn:active,html body .annotate-btn:active{transform:scale(.98)}}
+@media(prefers-reduced-motion:reduce){html body .btn:active,html body .annotate-btn:active{transform:none}}
+:focus-visible{outline:3px solid #1e88e5;outline-offset:2px}
+.annotation-canvas-wrap{max-height:none;overflow:visible}.annotation-canvas-wrap canvas{max-width:100%;max-height:50vh;width:auto;height:auto}
