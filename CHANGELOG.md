@@ -1,3 +1,12 @@
+# 3.16.1 · Lectura robusta de fotografías · 5 de diciembre de 2026
+
+- Al agregar evidencias, un error de lectura mostraba «The source image could not be decoded.» y dejaba sin dibujar las fotos ya agregadas. Ahora cada foto se procesa por separado: las legibles se agregan, y para la que falla se muestra un mensaje en español según su formato real (HEIC/HEIF, AVIF, archivo vacío por no estar descargado, o genérico), por ejemplo «Se agregaron 1 de 2 fotografías. «IMG_0007.jpg» está en formato HEIC/HEIF…».
+- Nuevo módulo `public/js/image-decode.js`: detecta el formato real por los primeros bytes y decodifica en tres intentos (bitmap directo, bitmap reducido al decodificar para fotos muy grandes, y etiqueta `<img>`). Se usa también al subir el logo.
+- El selector de archivos se vacía tras cada selección, así que se puede elegir otra vez la misma foto.
+- Si no se puede leer la fecha o la ubicación de la foto, se agrega igual.
+- Solo interfaz: sin migración D1, sin cambios en IndexedDB ni en la sincronización.
+- 303 pruebas automáticas superadas y 39 pruebas de navegador superadas.
+
 # 3.16.0 · Marcado de fotografías y legibilidad · 4 de diciembre de 2026
 
 - Editor de marcas sobre evidencias (módulo `public/js/annotate.js`): lápiz, flecha, círculo, recuadro, marcador numerado (cuenta solo 1, 2, 3…), texto (hasta 60 caracteres, con contorno para leerse sobre cualquier fondo), 6 colores, 3 grosores, deshacer, rehacer (también Ctrl+Z / Ctrl+Mayús+Z), limpiar y descripción editable de la copia anotada. Las marcas son vectores que se dibujan sobre la imagen original, y se corrige el desfase del lápiz cuando la imagen se mostraba reducida en pantallas pequeñas. No se puede guardar sin marcas. La copia se agrega al informe y el original se conserva sin cambios.
