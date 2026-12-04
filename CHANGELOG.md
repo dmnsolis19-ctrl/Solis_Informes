@@ -1,3 +1,11 @@
+# 3.16.0 · Marcado de fotografías y legibilidad · 4 de diciembre de 2026
+
+- Editor de marcas sobre evidencias (módulo `public/js/annotate.js`): lápiz, flecha, círculo, recuadro, marcador numerado (cuenta solo 1, 2, 3…), texto (hasta 60 caracteres, con contorno para leerse sobre cualquier fondo), 6 colores, 3 grosores, deshacer, rehacer (también Ctrl+Z / Ctrl+Mayús+Z), limpiar y descripción editable de la copia anotada. Las marcas son vectores que se dibujan sobre la imagen original, y se corrige el desfase del lápiz cuando la imagen se mostraba reducida en pantallas pequeñas. No se puede guardar sin marcas. La copia se agrega al informe y el original se conserva sin cambios.
+- Legibilidad: se elimina el texto menor de 11 px en las pantallas principales (editor de informes, Plantillas, Inicio, Diagnóstico…); botones de 12,5 px. Medido con una auditoría automática a 375 px: el texto pequeño pasó de 5 a 38 elementos por pantalla a 0 a 1.
+- Detalles: al abrir o crear un informe la pantalla vuelve arriba; la sombra del menú oculto ya no aparece en el borde en el celular; el aviso queda sobre la barra inferior; todos los controles muestran un anillo de foco claro con el teclado; respuesta táctil en botones (desactivada con «reducir movimiento»).
+- Solo interfaz: sin migración D1, sin cambios en IndexedDB ni en la sincronización.
+- 297 pruebas automáticas superadas y 38 pruebas de navegador superadas.
+
 # 3.15.0 · Etiquetas QR de equipos · 28 de noviembre de 2026
 
 - Etiqueta QR de 90 × 55 mm por equipo: QR con corrección de errores alta y el logo de la empresa al centro, TAG, nombre, marca y modelo, nombre de la empresa y el texto «Escanea para ver el historial del equipo». Colores de la marca de la empresa. Módulo puro `public/js/equipment-label.js` (todo texto escapado; solo se acepta un logo en data URL de imagen; los logos subidos a la nube se convierten antes para que el archivo sea autocontenido).

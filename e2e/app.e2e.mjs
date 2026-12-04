@@ -1366,3 +1366,48 @@ test('la etiqueta QR lleva el logo, se puede descargar e imprimir, y al escanear
   assert.deepEqual(page.errors, []);
   await context.close();
 });
+
+test('marcar una fotografía con flecha, círculo, recuadro, número y texto crea una copia anotada y conserva el original', async () => {
+  const {context, page} = await newPage();
+  await openApp(page);
+  await createCompany(page);
+  await page.getByText('Nuevo informe').first().click();
+  await page.getByText('Almacenamiento con baterías y gestión de energía').click();
+  await page.locator('button').filter({hasText: 'Evidencias'}).first().click();
+  const base64 = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 600; const g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, 800, 600); return c.toDataURL('image/png').split(',')[1]; });
+  await page.setInputFiles('input[type=file][accept*="image/png"]', {name: 'falla.png', mimeType: 'image/png', buffer: Buffer.from(base64, 'base64')});
+  await page.getByRole('button', {name: 'Marcar evidencia'}).first().click();
+  const editor = page.locator('#annotation-editor');
+  await editor.waitFor();
+  for (const name of ['Flecha', 'Círculo', 'Recuadro', 'Número', 'Texto', 'Deshacer', 'Rehacer', 'Limpiar marcas']) await editor.getByRole('button', {name, exact: true}).waitFor();
+  assert.equal(await editor.getByRole('button', {name: 'Deshacer'}).isDisabled(), true, 'sin marcas no hay nada que deshacer');
+  await page.getByRole('button', {name: 'Guardar copia anotada'}).click();
+  await page.locator('#toast.visible', {hasText: 'Agrega al menos una marca'}).waitFor();
+  const canvas = page.locator('#annotation-canvas'), box = await canvas.boundingBox(), at = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
+  const drag = async (from, to) => { await page.mouse.move(...at(...from)); await page.mouse.down(); await page.mouse.move(...at(...to), {steps: 6}); await page.mouse.up(); };
+  await editor.getByRole('button', {name: 'Flecha', exact: true}).click(); await drag([0.1, 0.1], [0.4, 0.3]);
+  await editor.locator('[data-annotate-color="#fdd835"]').click();
+  await editor.getByRole('button', {name: 'Círculo', exact: true}).click(); await drag([0.5, 0.1], [0.8, 0.4]);
+  await editor.getByRole('button', {name: 'Recuadro', exact: true}).click(); await drag([0.1, 0.6], [0.4, 0.9]);
+  await editor.getByRole('button', {name: 'Número', exact: true}).click(); await page.mouse.click(...at(0.6, 0.7)); await page.mouse.click(...at(0.7, 0.8));
+  await editor.getByRole('button', {name: 'Texto', exact: true}).click(); await page.mouse.click(...at(0.45, 0.5));
+  await page.locator('.annotation-text').fill('Fuga de aceite'); await page.keyboard.press('Enter');
+  await editor.getByRole('button', {name: 'Deshacer'}).click();
+  assert.equal(await editor.getByRole('button', {name: 'Rehacer'}).isDisabled(), false);
+  await editor.getByRole('button', {name: 'Rehacer'}).click();
+  await page.fill('#annotation-caption', 'Fuga en el sello de la bomba');
+  await page.getByRole('button', {name: 'Guardar copia anotada'}).click();
+  await page.locator('#toast.visible', {hasText: 'Copia anotada añadida'}).waitFor();
+  const result = await page.evaluate(async () => {
+    const ids = Object.keys(localStorage).length; const db = await import('/js/store.js'); const reports = await db.all('reports'), r = reports[reports.length - 1], load = src => new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.src = src; });
+    const scan = async src => { const i = await load(src), c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let colored = 0; for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - d[k + 1]) > 40 || Math.abs(d[k + 1] - d[k + 2]) > 40) colored++; return colored; };
+    return {count: r.photos.length, caption: r.photos[1]?.caption, original: r.photos[1]?.originalPhotoId === r.photos[0].id, markedPixels: await scan(r.photos[1].dataUrl), originalPixels: await scan(r.photos[0].dataUrl)};
+  });
+  assert.equal(result.count, 2);
+  assert.match(result.caption, /^Fuga en el sello de la bomba\. Original conservado sin cambios\.$/);
+  assert.equal(result.original, true);
+  assert.equal(result.originalPixels, 0, 'el original no se modifica');
+  assert.ok(result.markedPixels > 2000, 'la copia lleva marcas de color: ' + result.markedPixels);
+  assert.deepEqual(page.errors, []);
+  await context.close();
+});
