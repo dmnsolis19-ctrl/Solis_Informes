@@ -10,7 +10,7 @@ export function localChangeError(recoveryId=null){const error=new Error(recovery
 export function makeDraftRecovery(row){return {id:uid(),recordId:row.id,at:new Date().toISOString(),data:dataForSync(row)};}
 export function serializeSaves(task){let queue=Promise.resolve();return ()=>{const next=queue.catch(()=>{}).then(task);queue=next;return next;};}
 export function independentCopy(report,folio){
- const copy=dataForSync(report);copy.id=uid();copy.folio=folio;copy.revision=0;copy.parentId='';copy.status='Borrador';copy.legacyImported=false;copy.schemaVersion=4;copy.clientSignature=copy.technicianSignature='';
+ const copy=dataForSync(report);copy.id=uid();copy.folio=folio;copy.revision=0;copy.parentId='';copy.status='Borrador';copy.legacyImported=false;copy.schemaVersion=4;copy.clientSignature=copy.technicianSignature='';copy.clientSignedAt=copy.technicianSignedAt='';
  for(const key of ['createdBy','assignedTo','approvedBy','approvedAt','reviewedBy','reviewedAt','issuedBy','issuedAt'])copy[key]='';
  copy.createdAt=copy.updatedAt=new Date().toISOString();copy.history=[{at:copy.createdAt,action:'Nuevo borrador creado desde una copia resguardada',by:''}];return copy;
 }

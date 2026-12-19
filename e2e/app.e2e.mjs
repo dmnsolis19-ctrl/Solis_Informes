@@ -15,8 +15,8 @@ const doubleClick = locator => locator.evaluate(el => { el.click(); el.click(); 
 // En la primera visita el service worker se instala, toma el control y la app se recarga sola (controllerchange). Esa recarga puede caer
 // en medio de la prueba si hay carga, así que se espera a tener el documento ya controlado antes de seguir. Cada documento anota al
 // nacer si ya lo controlaba un service worker (newPage); el primero no, el recargado sí. Si la recarga cae sobre una lectura, se reintenta.
-const openApp = async page => {
-  await page.goto(server.url, {waitUntil: 'networkidle'});
+const openApp = async (page, url = server.url) => {
+  await page.goto(url, {waitUntil: 'networkidle'});
   await eventually(async () => assert.equal(await page.evaluate(() => window.__bornControlled), true, 'el documento aún no está controlado por el service worker'), {timeout: 30000});
   await page.waitForLoadState('networkidle');
 };
@@ -1428,4 +1428,68 @@ test('una fotografía que no se puede leer no impide agregar las demás y explic
   assert.equal(await page.locator('#photos-input').inputValue(), '', 'el selector queda listo para elegir otra vez la misma foto');
   assert.deepEqual(page.errors, []);
   await context.close();
+});
+
+test('informe híbrido firmable: se aprueba, lo firman técnico y cliente con el dedo y solo entonces se emite', async () => {
+  // Servidor propio: esta prueba conecta una cuenta y recorre el flujo documental completo contra el Worker.
+  const own = await startServer();
+  try {
+    const {context, page} = await newPage();
+    await openApp(page, own.url);
+    await page.getByText('Sincronización').first().click();
+    await page.fill('#login-email', 'firmas@e2e.test'); await page.fill('#login-password', 'e2e-password-12345');
+    await page.locator('summary', {hasText: 'Primer acceso'}).click();
+    await page.fill('#setup-token', SETUP_TOKEN);
+    await page.getByText('Conectar dispositivo').click();
+    await page.waitForSelector('text=Cerrar sesión');
+    await createCompany(page);
+    await page.getByText('Nuevo informe').first().click();
+    await page.getByText('Puesta en marcha sistema híbrido (generador + paneles + baterías)').click();
+    // Precarga: equipos, mediciones, checklist y secciones.
+    await page.locator('.editor-grid').waitFor();
+    await eventually(async () => assert.equal(await page.evaluate(async () => { const db = await import('/js/store.js'); return (await db.all('reports')).filter(x => x.template === 'hybrid').length; }), 1));
+    const created = await page.evaluate(async () => { const db = await import('/js/store.js'); const r = (await db.all('reports')).find(x => x.template === 'hybrid'); return {folio: r.folio, brand: r.equipment.brand, controller: r.equipment.controller, sections: r.customSections.map(x => x.title), measures: r.measurements.length, checks: r.checklist.length, assets: r.assets.map(a => a.model)}; });
+    assert.match(created.folio, /^PH-/); assert.equal(created.brand, 'Victron Energy'); assert.equal(created.controller, 'PS0600');
+    assert.equal(created.sections.length, 6); assert.ok(created.measures >= 20); assert.equal(created.checks, 10); assert.ok(created.assets.some(m => /6 × Pylontech UP5000/.test(m)));
+    // Contenido mínimo para poder aprobar (se escribe directamente en el almacén local).
+    await page.evaluate(async () => { const db = await import('/js/store.js'); const r = (await db.all('reports')).find(x => x.template === 'hybrid'); Object.assign(r, {customerCompany: 'Cliente de Prueba SpA', customerName: 'María Soto', customerRole: 'Administradora', technician: 'Juan Pérez', technicianRole: 'Ingeniero de servicio', site: 'Predio de ejemplo', objective: 'Poner en marcha el sistema híbrido.', scope: 'Inversores, baterías, generador y paneles.', workPerformed: 'Pruebas en Modo 1 y Modo 2.', conclusions: 'Sistema operando de forma estable.', result: 'Conforme'}); r.checklist.forEach(i => { i.condition = 'Conforme'; }); await db.saveEntity('reports', r); });
+    await page.reload({waitUntil: 'networkidle'});
+    await page.getByText('Informes').first().click();
+    const folio = created.folio;
+    const openReport = async () => { await page.reload({waitUntil: 'networkidle'}); await page.getByText('Informes').first().click(); await page.getByText(folio).first().click(); await page.locator('[data-action="tab"][data-index="7"]').first().click(); };
+    const act = async (label, expectStatus) => { await page.getByRole('button', {name: label}).first().click(); await page.waitForTimeout(3000); await eventually(async () => { await openReport(); await page.locator('.editor-save .pill', {hasText: expectStatus}).first().waitFor({timeout: 1500}); }, {timeout: 60000, interval: 3500}); };
+    await openReport();
+    // En Borrador no hay firma posible y el panel lo explica.
+    assert.equal(await page.locator('[data-action="sign-open"]').count(), 0);
+    assert.match(await page.locator('.signature-panel').innerText(), /cuando el informe esté Aprobado/);
+    await act('Enviar a revisión', 'En revisión');
+    await act('Aprobar', 'Aprobado');
+    // Con el informe Aprobado aún no se puede emitir: faltan las firmas.
+    assert.equal(await page.locator('[data-action="sign-open"]').count(), 2);
+    const draw = async () => { const box = await page.locator('#sign-canvas').boundingBox(); await page.mouse.move(box.x + 30, box.y + 60); await page.mouse.down(); await page.mouse.move(box.x + 120, box.y + 140, {steps: 6}); await page.mouse.move(box.x + 200, box.y + 50, {steps: 6}); await page.mouse.move(box.x + 300, box.y + 120, {steps: 6}); await page.mouse.up(); };
+    // Firmar sin trazo se rechaza.
+    await page.locator('[data-party="technician"][data-action="sign-open"]').click();
+    await page.getByRole('button', {name: 'Firmar documento'}).click();
+    await page.locator('#toast.visible', {hasText: 'Dibuja la firma'}).waitFor();
+    await draw(); await page.fill('#sign-role', '11.111.111-1');
+    await page.getByRole('button', {name: 'Firmar documento'}).click(); await page.waitForTimeout(3000);
+    await eventually(async () => { await openReport(); assert.match(await page.locator('[data-party="technician"].signature-box').innerText(), /Firmado/); }, {timeout: 60000, interval: 3500});
+    assert.match(await page.locator('[data-party="technician"].signature-box').innerText(), /11\.111\.111-1/);
+    assert.equal(await page.locator('[data-party="technician"].signature-box img.signature-preview').count(), 1);
+    await page.locator('[data-party="client"][data-action="sign-open"]').click();
+    await page.fill('#sign-role', 'Administradora · 22.222.222-2'); await draw();
+    await page.getByRole('button', {name: 'Firmar documento'}).click(); await page.waitForTimeout(3000);
+    await eventually(async () => { await openReport(); assert.match(await page.locator('[data-party="client"].signature-box').innerText(), /Firmado/); }, {timeout: 60000, interval: 3500});
+    // Con la firma del cliente ya no hay más firmas ni devolución a borrador: solo revisión nueva o emisión.
+    assert.equal(await page.locator('[data-action="sign-open"]').count(), 0);
+    assert.equal(await page.locator('[data-action="lifecycle"][data-status="Borrador"]').count(), 0);
+    assert.ok(await page.locator('[data-action="revision"]').count() >= 1);
+    assert.match(await page.locator('.signature-panel').innerText(), /ya firmó/);
+    await act('Emitir documento', 'Emitido');
+    assert.equal(await page.locator('[data-action="sign-open"]').count(), 0);
+    const stored = await page.evaluate(async () => { const db = await import('/js/store.js'); const r = (await db.all('reports')).find(x => x.template === 'hybrid'); return {status: r.status, t: !!r.technicianSignature, c: !!r.clientSignature, tAt: r.technicianSignedAt, cAt: r.clientSignedAt, sealed: !!r.integrity?.hash, name: r.customerName, role: r.customerRole}; });
+    assert.deepEqual({status: stored.status, t: stored.t, c: stored.c, sealed: stored.sealed, name: stored.name, role: stored.role}, {status: 'Emitido', t: true, c: true, sealed: true, name: 'María Soto', role: 'Administradora · 22.222.222-2'});
+    assert.ok(Date.parse(stored.tAt) <= Date.parse(stored.cAt));
+    await context.close();
+  } finally { own.stop(); }
 });
