@@ -21,9 +21,9 @@ const originLabel = {history: 'Historial del equipo', energy: 'Datos importados'
 
 export function chartsPanel(r) {
   const editable = r.status === 'Borrador', charts = r.charts || [];
-  const buttons = editable ? `<div class="button-row"><button class="btn secondary small" data-action="chart-history">Tendencia del equipo</button><button class="btn secondary small" data-action="chart-import">Importar datos (CSV)</button><button class="btn secondary small" data-action="chart-bars">Comparar mediciones</button></div>` : '';
+  const buttons = editable ? `<div class="button-row"><button class="btn secondary small" data-action="chart-history">Tendencia del equipo</button><button class="btn secondary small" data-action="chart-import">Importar datos (CSV)</button><button class="btn secondary small" data-action="chart-bars">Comparar mediciones</button><button class="btn secondary small" data-action="chart-combine">Combinar gráficos</button></div>` : '';
   const present = charts.length ? '<div class="button-row"><button class="btn primary small" data-action="chart-present">Presentar gráficos al cliente</button></div>' : '';
-  const list = charts.map((c, i) => `<div class="repeat-card"><div class="repeat-heading"><b>Gráfico ${i + 1}</b>${editable ? `<button class="icon-btn remove" data-action="chart-remove" data-index="${i}" aria-label="Quitar gráfico">×</button>` : ''}</div><div class="form-grid"><label class="field wide"><span>Título</span><input data-field="charts.${i}.title" value="${e(c.title)}" maxlength="200" ${editable ? '' : 'disabled'}></label><label class="field wide"><span>Nota (opcional)</span><input data-field="charts.${i}.note" value="${e(c.note || '')}" maxlength="500" ${editable ? '' : 'disabled'}></label></div><p class="muted">${e(originLabel[c.source] || '')} · ${c.kind === 'bars' ? c.bars.length + ' barras' : c.points.length + ' puntos'}${c.unit ? ' · ' + e(c.unit) : ''}</p>${c.kind === 'bars' ? '' : `<ul class="chart-events-edit">${(c.events || []).map((ev, k) => `<li><span><b>${e(formatDateTime(ev.t, c.tz))}</b> · ${e(ev.label)}</span>${editable ? `<button class="icon-btn remove" data-action="chart-event-remove" data-index="${i}" data-event="${k}" aria-label="Quitar evento">×</button>` : ''}</li>`).join('')}</ul>${editable ? `<button class="btn secondary small" data-action="chart-event-add" data-index="${i}">Marcar evento</button>` : ''}`}</div>`).join('');
+  const list = charts.map((c, i) => `<div class="repeat-card"><div class="repeat-heading"><b>Gráfico ${i + 1}</b>${editable ? `<button class="icon-btn remove" data-action="chart-remove" data-index="${i}" aria-label="Quitar gráfico">×</button>` : ''}</div><div class="form-grid"><label class="field wide"><span>Título</span><input data-field="charts.${i}.title" value="${e(c.title)}" maxlength="200" ${editable ? '' : 'disabled'}></label><label class="field wide"><span>Nota (opcional)</span><input data-field="charts.${i}.note" value="${e(c.note || '')}" maxlength="500" ${editable ? '' : 'disabled'}></label></div><p class="muted">${e(originLabel[c.source] || '')} · ${c.kind === 'bars' ? c.bars.length + ' barras' : c.kind === 'multi' ? c.series.length + ' series' : c.points.length + ' puntos'}${c.unit ? ' · ' + e(c.unit) : ''}</p>${c.kind === 'bars' || c.kind === 'multi' ? '' : `<ul class="chart-events-edit">${(c.events || []).map((ev, k) => `<li><span><b>${e(formatDateTime(ev.t, c.tz))}</b> · ${e(ev.label)}</span>${editable ? `<button class="icon-btn remove" data-action="chart-event-remove" data-index="${i}" data-event="${k}" aria-label="Quitar evento">×</button>` : ''}</li>`).join('')}</ul>${editable ? `<button class="btn secondary small" data-action="chart-event-add" data-index="${i}">Marcar evento</button>` : ''}`}</div>`).join('');
   return `<div class="subheading"><h3>Gráficos y tendencias</h3>${buttons}</div>${present}<p class="muted">Los gráficos se guardan con el informe y aparecen en «Mediciones y pruebas» del documento. Importa un CSV de tu registrador o compara lecturas del mismo equipo en visitas anteriores.</p>${list || '<p class="muted">Aún no hay gráficos en este informe.</p>'}`;
 }
 
@@ -103,6 +103,23 @@ export async function handleChartAction(button, ctx) {
     report.charts = normalizeCharts([...report.charts, chart]);
     ctx.markDirty(); await ctx.persist(); ctx.closeModal(); ctx.render(); ctx.toast('Gráfico agregado.'); return true;
   }
+  if (a === 'chart-combine') {
+    const lines = report.charts.map((c, i) => ({c, i})).filter(x => !x.c.kind);
+    if (lines.length < 2) throw new Error('Primero crea al menos dos gráficos de línea (tendencias o datos importados) para combinarlos.');
+    if (room < 1) throw new Error(`Máximo ${chartLimits.maxCharts} gráficos por informe.`);
+    ctx.modal('Combinar gráficos', `<p class="muted">Elige entre 2 y 6 gráficos de línea. Se dibujan juntos sobre el mismo tiempo. Si tienen unidades distintas, usa «cada serie en % de su rango».</p><div class="evidence-links">${lines.map(({c, i}) => `<label><input type="checkbox" data-combine="${i}"> ${e(c.title)}${c.unit ? ' (' + e(c.unit) + ')' : ''} · ${c.points.length} puntos</label>`).join('')}</div><label class="field"><span>Título</span><input id="combine-title" value="Comparación de tendencias" maxlength="200"></label><label class="check-row"><input type="checkbox" id="combine-normalize"> Mostrar cada serie en % de su rango (para unidades distintas)</label><div class="modal-actions"><button class="btn primary" data-action="chart-combine-add">Crear gráfico combinado</button><button class="btn secondary" data-action="close-modal">Cancelar</button></div>`);
+    return true;
+  }
+  if (a === 'chart-combine-add') {
+    if (room < 1) throw new Error(`Máximo ${chartLimits.maxCharts} gráficos por informe.`);
+    const picked = [...document.querySelectorAll('[data-combine]:checked')].map(x => report.charts[Number(x.dataset.combine)]).filter(Boolean);
+    if (picked.length < 2 || picked.length > 6) throw new Error('Marca entre 2 y 6 gráficos.');
+    const normalize = document.querySelector('#combine-normalize').checked, units = new Set(picked.map(c => c.unit || ''));
+    if (units.size > 1 && !normalize) throw new Error('Los gráficos tienen unidades distintas: marca «cada serie en % de su rango».');
+    const chart = {id: uid(), kind: 'multi', title: document.querySelector('#combine-title').value.trim() || 'Comparación de tendencias', unit: normalize ? '%' : [...units][0], source: 'manual', note: '', tz: picked[0].tz || 'UTC', normalize, series: picked.map(c => ({label: c.title + (c.unit ? ' (' + c.unit + ')' : ''), points: c.points.map(p => ({t: p.t, v: p.v}))}))};
+    report.charts = normalizeCharts([...report.charts, chart]);
+    ctx.markDirty(); await ctx.persist(); ctx.closeModal(); ctx.render(); ctx.toast('Gráfico combinado agregado.'); return true;
+  }
   if (a === 'chart-event-remove') {
     const c = report.charts[Number(button.dataset.index)];
     if (!c?.events) return true;
@@ -111,7 +128,7 @@ export async function handleChartAction(button, ctx) {
   }
   if (a === 'chart-event-add') {
     const index = Number(button.dataset.index), c = report.charts[index];
-    if (!c || c.kind === 'bars') throw new Error('Los eventos se marcan en gráficos de línea.');
+    if (!c || c.kind === 'bars' || c.kind === 'multi') throw new Error('Los eventos se marcan en gráficos de línea.');
     if ((c.events || []).length >= chartLimits.maxEvents) throw new Error(`Máximo ${chartLimits.maxEvents} eventos por gráfico.`);
     ctx.modal('Marcar evento en el gráfico', `<p class="muted">El evento aparece como una línea vertical con su texto, por ejemplo «Arranque del generador» o «Cambio de filtro». Hora en la zona ${e(c.tz)}.</p><div class="form-grid"><label class="field"><span>Fecha y hora</span><input id="event-time" type="datetime-local" min="${toLocalInput(c.points[0].t, c.tz)}" max="${toLocalInput(c.points.at(-1).t, c.tz)}" value="${toLocalInput(c.points[0].t, c.tz)}"></label><label class="field"><span>Texto del evento</span><input id="event-label" maxlength="${chartLimits.maxEventLabel}" placeholder="Arranque del generador"></label></div><div class="modal-actions"><button class="btn secondary" data-action="close-modal">Cancelar</button><button class="btn primary" data-action="chart-event-save" data-index="${index}">Agregar evento</button></div>`);
     return true;

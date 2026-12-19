@@ -930,7 +930,7 @@ test('Indicadores concuerda el singular en la nota de cumplimiento', async () =>
   await openKpi(page);
   await page.locator('.kpi-cards').waitFor();
   assert.equal(norm(await kpiValue(page, 'Cumplimiento').textContent()), '100 %');
-  assert.equal(norm(await page.locator('.kpi-card', {hasText: 'Cumplimiento'}).locator('.kpi-note').textContent()), '1 de 1 visita medida realizada');
+  assert.equal(norm(await page.locator('.kpi-card', {hasText: 'Cumplimiento'}).locator('.kpi-note').textContent()), '1 de 1 visita medida realizada · meta 90 %');
   assert.match(await page.locator('.kpi-card', {hasText: 'Vencidas abiertas'}).locator('.kpi-note').textContent(), /Ninguna vencida programada en el período/);
   assert.deepEqual(page.errors, []);
   await context.close();
@@ -1739,4 +1739,145 @@ test('el control por horómetro está disponible en cualquier plantilla y calcul
   assert.match(await frame.locator('body').innerText(), /fecha estimada/i);
   assert.deepEqual(page.errors, []);
   await context.close();
+});
+
+// ---- 3.23.0 · Gestión industrial ----
+const seedBase = page => page.evaluate(async () => {
+  const db = await import('/js/store.js'), {newCatalog} = await import('/js/catalogs.js'), {localDate} = await import('/js/domain.js');
+  const companyId = (await db.all('companies'))[0].id, today = localDate();
+  const customer = Object.assign(newCatalog('customers', companyId), {name: 'Cliente Industrial'}); await db.saveEntity('customers', customer);
+  const site = Object.assign(newCatalog('sites', companyId), {name: 'Planta Industrial', customerId: customer.id, address: 'Ruta 23 km 4', city: 'Calama', phone: '+56 9 5555 4444'}); await db.saveEntity('sites', site);
+  const eq = Object.assign(newCatalog('equipment', companyId), {name: 'Compresor', tag: 'CMP-01', customerId: customer.id, siteId: site.id, criticality: 'A', hourmeter: '980', hourmeterDate: today, hourInterval: '250', avgDailyHours: '10'}); await db.saveEntity('equipment', eq);
+  const child = Object.assign(newCatalog('equipment', companyId), {name: 'Motor del compresor', tag: 'CMP-01-M', customerId: customer.id, siteId: site.id, parentId: eq.id}); await db.saveEntity('equipment', child);
+  return {companyId, customerId: customer.id, siteId: site.id, equipmentId: eq.id, today};
+});
+const goto = async (page, label) => { await page.locator('nav').getByText(label, {exact: true}).click(); };
+
+test('repuestos: una salida baja el stock, avisa que hay que reponer y queda en el historial', async () => {
+  const {context, page} = await newPage();
+  await openApp(page); await createCompany(page);
+  const ids = await seedBase(page);
+  await page.evaluate(async () => { const db = await import('/js/store.js'), {newOperation} = await import('/js/operations.js'); const c = (await db.all('companies'))[0]; await db.saveEntity('parts', Object.assign(newOperation('parts', c.id), {name: 'Filtro de aceite', code: 'FA-1', unit: 'un', stock: '3', minStock: '2'})); });
+  await page.reload({waitUntil: 'networkidle'});
+  await page.locator('.alert-chip', {hasText: /repuestos? bajo/}).count().then(n => assert.equal(n, 0));
+  await goto(page, 'Repuestos e insumos');
+  const card = page.locator('[data-operation-card]', {hasText: 'Filtro de aceite'});
+  await card.getByRole('button', {name: 'Registrar movimiento'}).click();
+  await page.fill('#part-move-form [name=qty]', '2'); await page.fill('#part-move-form [name=ref]', 'M-0001');
+  await page.getByRole('button', {name: 'Guardar movimiento'}).click();
+  await card.locator('.pill.red', {hasText: 'Reponer'}).waitFor();
+  const r = await page.evaluate(async () => { const db = await import('/js/store.js'); const p = (await db.all('parts'))[0]; return {stock: p.stock, history: JSON.parse(p.history)}; });
+  assert.equal(r.stock, '1'); assert.equal(r.history[0].ref, 'M-0001'); assert.equal(r.history[0].type, 'Salida');
+  await card.getByRole('button', {name: 'Registrar movimiento'}).click();
+  await page.fill('#part-move-form [name=qty]', '9'); await page.getByRole('button', {name: 'Guardar movimiento'}).click();
+  await page.locator('#part-move-error', {hasText: 'No hay existencias suficientes'}).waitFor();
+  await page.getByRole('button', {name: 'Cancelar'}).click();
+  await goto(page, 'Vista general');
+  await page.locator('.alert-chip', {hasText: /1 repuesto bajo el mínimo/}).waitFor();
+  void ids; assert.deepEqual(page.errors, []); await context.close();
+});
+
+test('confiabilidad: horómetro, árbol de activos, visita desde el horómetro, Excel y búsqueda global', async () => {
+  const {context, page} = await newPage({acceptDownloads: true});
+  await openApp(page); await createCompany(page);
+  await seedBase(page);
+  await page.reload({waitUntil: 'networkidle'});
+  await goto(page, 'Confiabilidad');
+  await page.getByRole('heading', {name: 'Mantenimiento por horómetro'}).waitFor();
+  const row = page.locator('.kpi-table tbody tr', {hasText: 'CMP-01'}).first();
+  await row.getByRole('button', {name: 'Crear visita'}).click();
+  await page.locator('#toast.visible', {hasText: 'Visita creada'}).waitFor();
+  const visit = await page.evaluate(async () => (await (await import('/js/store.js')).all('workOrders')).find(w => w.name.startsWith('Mantención por horómetro')));
+  assert.ok(visit.equipmentId && visit.dueDate);
+  const tree = await page.locator('.asset-tree li').allInnerTexts();
+  assert.ok(tree[0].includes('CMP-01') && tree[1].includes('CMP-01-M'), tree.join('|'));
+  assert.match(await page.locator('.asset-tree li').nth(1).getAttribute('style'), /margin-left:\s*18px/);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', {name: 'Exportar todo a Excel'}).click()]);
+  assert.match(download.suggestedFilename(), /^solis-datos-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const buf = await (await import('node:fs/promises')).readFile(await download.path());
+  assert.equal(buf.subarray(0, 2).toString(), 'PK');
+  const {readXlsx} = await import('../public/js/xlsx.js'); const sheets = await readXlsx(buf);
+  assert.ok(sheets.map(s => s.name).includes('Confiabilidad')); assert.ok(sheets[0].rows.some(r => r.includes('CMP-01')));
+  await page.keyboard.press('Control+K');
+  await page.fill('#command-query', 'cmp-01-m');
+  await page.locator('.command-result', {hasText: 'Motor del compresor'}).waitFor();
+  await page.locator('.command-result', {hasText: 'Motor del compresor'}).click();
+  await page.getByRole('dialog').waitFor();
+  assert.deepEqual(page.errors, []); await context.close();
+});
+
+test('informe: importar mediciones desde CSV, instrumentos con calibración y comparación con otro informe', async () => {
+  const {context, page} = await newPage();
+  await openApp(page); await createCompany(page);
+  const ids = await seedBase(page);
+  await page.evaluate(async ([ids]) => {
+    const db = await import('/js/store.js'), {newOperation} = await import('/js/operations.js'), {newReport} = await import('/js/domain.js');
+    await db.saveEntity('instruments', Object.assign(newOperation('instruments', ids.companyId), {name: 'Multímetro Fluke', code: 'MM-1', calibrationDue: '2030-01-01'}));
+    const c = (await db.all('companies'))[0], prev = Object.assign(newReport('general', c, 'M-9000'), {title: 'Servicio anterior', serviceDate: '2026-06-01', equipmentRef: ids.equipmentId, measurements: [{id: 'm1', label: 'Tensión L1', value: '220', unit: 'V', reference: ''}], findings: [{id: 'f1', title: 'Fuga de aceite', description: 'd', priority: 'Alta', recommendation: 'r', owner: '', dueDate: '', status: 'Pendiente', resolution: '', equipmentTag: '', photoIds: []}]});
+    await db.saveEntity('reports', prev);
+  }, [ids]);
+  await page.reload({waitUntil: 'networkidle'});
+  await page.evaluate(async ([ids]) => { const db = await import('/js/store.js'); void db; }, [ids]);
+  await page.getByText('Plantillas').first().click();
+  await page.getByRole('button', {name: 'Armar con Claude'}).first().click();
+  await page.fill('#claude-text', JSON.stringify({informe: {title: 'Servicio actual', serviceDate: '2026-12-01', equipment: {assetTag: 'cmp-01'}}}));
+  await page.getByRole('button', {name: 'Crear borrador'}).click();
+  await page.locator('.editor-grid').waitFor();
+  await page.getByRole('tab', {name: 'Equipos'}).click();
+  await page.selectOption('#instrument-pick', {label: 'Multímetro Fluke · MM-1'});
+  await page.getByRole('button', {name: 'Agregar instrumento'}).click();
+  await page.locator('.repeat-card', {hasText: 'Multímetro Fluke'}).waitFor();
+  await page.getByRole('tab', {name: 'Mediciones'}).click();
+  await page.setInputFiles('#measure-file', {name: 'lecturas.csv', mimeType: 'text/csv', buffer: Buffer.from('Parámetro;Valor;Unidad\nTensión L1;231,5;V\nPresión de aceite;4,2;bar\n')});
+  await page.getByRole('dialog').getByText('2 mediciones encontradas').waitFor();
+  await page.getByRole('button', {name: 'Agregar mediciones'}).click();
+  await page.locator('#toast.visible', {hasText: '2 mediciones agregadas'}).waitFor();
+  await page.getByRole('button', {name: /Guardar/}).first().click().catch(() => {});
+  await eventually(async () => assert.ok(await page.evaluate(async () => (await (await import('/js/store.js')).all('reports')).some(r => r.title === 'Servicio actual' && r.measurements.some(m => m.value === '231.5')))), {timeout: 15000});
+  const r = await page.evaluate(async () => { const db = await import('/js/store.js'); const x = (await db.all('reports')).find(r => r.title === 'Servicio actual'); return {inst: x.instruments.map(i => i.name), meas: x.measurements.filter(m => m.value).map(m => [m.label, m.value]), ref: !!x.equipmentRef}; });
+  assert.deepEqual(r.inst, ['Multímetro Fluke']); assert.deepEqual(r.meas, [['Tensión L1', '231.5'], ['Presión de aceite', '4.2']]); assert.equal(r.ref, true);
+  await page.getByRole('button', {name: 'Comparar con otro informe'}).click();
+  const dlg = page.getByRole('dialog', {name: 'Comparar informes'});
+  await dlg.getByText('Tensión L1').waitFor();
+  assert.match(await dlg.innerText(), /\+11,5/); assert.match(await dlg.innerText(), /Hallazgos cerrados/);
+  assert.deepEqual(page.errors, []); await context.close();
+});
+
+test('ruta del día, guía de primeros pasos y estado de sincronización', async () => {
+  const {context, page} = await newPage();
+  await openApp(page); await createCompany(page); await goto(page, 'Vista general');
+  await page.getByRole('heading', {name: 'Primeros pasos'}).waitFor();
+  await page.getByRole('button', {name: 'Ocultar guía'}).click();
+  await page.getByRole('button', {name: /Mostrar la guía de primeros pasos/}).waitFor();
+  const ids = await seedBase(page);
+  await page.evaluate(async ([ids]) => {
+    const db = await import('/js/store.js'), {newCatalog} = await import('/js/catalogs.js');
+    const plan = Object.assign(newCatalog('workOrders', ids.companyId), {name: 'Plan ruta', type: 'Plan de mantenimiento', customerId: ids.customerId, siteId: ids.siteId, equipmentId: ids.equipmentId, anchorDate: ids.today, dueDate: ids.today, intervalDays: '30', status: 'Planificada', planState: 'Activo'});
+    await db.saveEntity('workOrders', plan);
+  }, [ids]);
+  await page.reload({waitUntil: 'networkidle'});
+  await goto(page, 'Planner');
+  await page.locator('[data-planner-visit]').first().waitFor();
+  await page.getByRole('button', {name: 'Ruta de hoy'}).click();
+  const card = page.locator('.route-card').first(); await card.waitFor();
+  assert.match(await card.innerText(), /Calama/); await card.getByRole('link', {name: 'Cómo llegar'}).waitFor(); assert.match(await card.getByRole('link', {name: 'Llamar'}).getAttribute('href'), /^tel:\+56955554444$/);
+  await goto(page, 'Sincronización');
+  await page.getByRole('heading', {name: 'Estado de tus datos'}).waitFor();
+  await page.locator('.sync-block', {hasText: 'Pendientes de enviar'}).waitFor();
+  assert.deepEqual(page.errors, []); await context.close();
+});
+
+test('«Ya se hizo» deja la hora y la ubicación de llegada cuando se inicia una visita', async () => {
+  const {context, page} = await newPage({geolocation: {latitude: -22.9087, longitude: -68.2, accuracy: 15}, permissions: ['geolocation']});
+  await openApp(page); await createCompany(page);
+  const ids = await seedBase(page);
+  await page.evaluate(async ([ids]) => { const db = await import('/js/store.js'), {newCatalog} = await import('/js/catalogs.js'); await db.saveEntity('workOrders', Object.assign(newCatalog('workOrders', ids.companyId), {name: 'Plan geo', type: 'Plan de mantenimiento', customerId: ids.customerId, siteId: ids.siteId, equipmentId: ids.equipmentId, anchorDate: ids.today, dueDate: ids.today, intervalDays: '30', status: 'Planificada', planState: 'Activo'})); }, [ids]);
+  await page.reload({waitUntil: 'networkidle'});
+  await goto(page, 'Planner');
+  const card = page.locator('[data-planner-visit]').first(); await card.waitFor();
+  await card.getByRole('button', {name: 'Iniciar visita'}).click();
+  await page.locator('.editor-grid').waitFor();
+  const v = await page.evaluate(async () => (await (await import('/js/store.js')).all('workOrders')).find(w => w.planId && w.reportId));
+  assert.ok(v.arrivalAt); assert.match(v.arrivalGeo, /^-22\.90\d+,-68\.2\d*,\d+$/);
+  assert.deepEqual(page.errors, []); await context.close();
 });

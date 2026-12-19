@@ -182,3 +182,15 @@ html body .document-summary .text-btn{font-size:12.5px}
 .claude-entry{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}.claude-entry h3{margin:2px 0 4px}.claude-entry p{margin:0;max-width:60ch}.steps{padding-left:20px;display:grid;gap:6px}
 .chart-present .doc-chart-events{margin:6px 0 0;padding-left:18px;font-size:13px}.chart-events-edit{display:grid;gap:6px;margin-top:8px}.chart-events-edit li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;list-style:none}
 .public-card{margin:14px 0 8px;padding:12px 14px;border:1px solid var(--line,#dbe4e9);border-left:4px solid #9fb3bf;border-radius:10px;background:var(--surface,#fff)}.public-card.on{border-left-color:#129e85}.public-card p{margin:4px 0}
+
+/* 3.23.0 · Gestión industrial */
+.pill.red{background:var(--cal-overdue-bg);color:var(--cal-overdue-fg)}
+.kpi-card.kpi-ok{border-color:#3b906f}.kpi-card.kpi-ok .kpi-value{color:#2f7f5f}.kpi-card.kpi-near{border-color:#b38c43}.kpi-card.kpi-near .kpi-value{color:#9a7424}
+.alert-strip{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.alert-chip{border:1px solid var(--line);border-radius:999px;padding:7px 14px;background:var(--cal-cell);color:var(--text);font:600 12px/1.2 inherit;cursor:pointer}.alert-chip.red{background:var(--cal-overdue-bg);color:var(--cal-overdue-fg);border-color:var(--cal-overdue-fg)}.alert-chip.amber{background:#fff4df;color:#8a6a2c;border-color:#b38c43}
+.onboarding{margin-bottom:18px}.onb-bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin:8px 0 14px}.onb-bar i{display:block;height:100%;background:#149a86}.onb-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}.onb-steps li{display:flex;gap:12px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:8px}.onb-steps li>div{flex:1;min-width:0}.onb-steps small{display:block;color:var(--muted)}.onb-steps li.done{opacity:.65}.onb-check{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:13px;color:#fff;flex:none}.onb-steps li.done .onb-check{background:#149a86;border-color:#149a86}
+.asset-tree{list-style:none;margin:0;padding:0;display:grid;gap:6px}.asset-tree li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 10px;border-left:3px solid var(--line);background:var(--cal-cell);border-radius:6px}.asset-tree small{color:var(--muted)}
+.route-materials{display:grid;gap:4px;margin-top:8px}.route-materials label{display:flex;gap:8px;align-items:center;font-size:13px}
+.sync-blocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}.sync-block ul{margin:6px 0 0;padding-left:18px}.sync-block h3{font-size:14px;display:flex;gap:8px;align-items:center}
+.kpi-table tr.cmp-big td,.kpi-table tr.cmp-big th{background:var(--cal-overdue-bg)}.kpi-table tr.cmp-mid td{background:#fff4df}
+.check-row{display:flex;gap:8px;align-items:center;margin:12px 0}.reliability{display:grid;gap:18px}
+.planner-toolbar .seg{flex-wrap:wrap}

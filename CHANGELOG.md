@@ -1,3 +1,10 @@
+# 3.23.0 · Gestión industrial completa · 19 de diciembre de 2026
+
+- 20 mejoras: horómetro (pronóstico y visitas), jerarquía de activos y criticidad, repuestos con movimientos, contratos y SLA, indicadores de confiabilidad con metas, gráficos con varias series, instrumentos y calibraciones, permisos de trabajo/LOTO, comparación de informes, importación de mediciones Excel/CSV, hora y ubicación de llegada/salida, Ruta de hoy, portal del cliente, resumen semanal por correo, exportación a Excel, guía de primeros pasos, panel de sincronización, búsqueda global.
+- Migraciones 0006 (portal del cliente) y 0007 (nuevos tipos de registro); `deploy.mjs` las aplica automáticamente.
+- Límites conocidos: la disponibilidad % no se calcula; MTBF y MTTR son aproximaciones desde los informes; la ubicación es opcional; el correo semanal requiere el correo opcional ya configurado.
+- 363 pruebas automáticas y 52 pruebas de navegador superadas.
+
 # 3.22.0 · Planner: «Ya se hizo» · 19 de diciembre de 2026
 
 - Cada visita Planificada tiene el botón **Ya se hizo**: eliges la fecha real (hasta un año atrás, no futura) y la visita queda Completada con la nota «Realizada el AAAA-MM-DD.». Si pertenece a un plan, eliges entre **contar desde esa fecha** (corre el calendario) o **mantener el calendario**.

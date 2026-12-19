@@ -11,6 +11,8 @@ export async function equipmentQrRoute(req,env,user,url){
  requireStaff(user);
  const id=req.method==='GET'?url.searchParams.get('equipmentId'):null;
  if(req.method==='GET'){
+  const byToken=url.searchParams.get('token');
+  if(byToken){if(!tokenPattern.test(byToken))fail(400,'Código QR inválido.');const row=await env.DB.prepare('SELECT equipment_id FROM equipment_public WHERE workspace_id=? AND token=?').bind(user.workspaceId,byToken).first();if(!row)fail(404,'Este código QR no corresponde a un equipo de tu espacio de trabajo.');const item=await entity(env,user,'equipment',row.equipment_id);if(!item||item.deleted)fail(404,'Equipo no encontrado.');requireCompany(user,JSON.parse(item.data).companyId);return json({equipmentId:row.equipment_id});}
   if(!idValid(id))fail(400,'Equipo inválido.');
   const item=await entity(env,user,'equipment',id);if(!item||item.deleted)fail(404,'Equipo no encontrado.');requireCompany(user,JSON.parse(item.data).companyId);
   const row=await env.DB.prepare('SELECT token,enabled FROM equipment_public WHERE workspace_id=? AND equipment_id=?').bind(user.workspaceId,id).first();

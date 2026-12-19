@@ -1,10 +1,14 @@
-# SOLIS Field Pro 3.22.0
+# SOLIS Field Pro 3.23.0
 
 Plataforma para informes técnicos, diagnósticos, evaluaciones de terreno, propuestas y seguimiento de intervenciones. Conserva el trabajo local y sincroniza con Cloudflare al recuperar conexión, con la aplicación abierta.
 
-**Si ya está publicada, empieza por [ACTUALIZAR_v3.22.0.md](ACTUALIZAR_v3.22.0.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
+**Si ya está publicada, empieza por [ACTUALIZAR_v3.23.0.md](ACTUALIZAR_v3.23.0.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
 
 Para una instalación nueva, copia `wrangler.example.jsonc` como `wrangler.jsonc` y sigue [docs/GITHUB_CLOUDFLARE.md](docs/GITHUB_CLOUDFLARE.md).
+
+## Novedades 3.23.0
+
+Versión industrial, 20 mejoras en una: **horómetro** (Planner «Por horómetro» y creación de visitas), **jerarquía de activos** (equipo padre e hijos, criticidad A/B/C), **repuestos e insumos** con movimientos y alerta de mínimo, **contratos y SLA**, **indicadores de confiabilidad** (MTBF, MTTR, cumplimiento, riesgo) con **metas y semáforo**, **gráficos combinados**, **instrumentos y calibraciones** (se agregan al informe), **permisos de trabajo y LOTO**, **comparar dos informes**, **importar mediciones desde Excel/CSV**, **hora y ubicación de llegada/salida**, **Ruta de hoy**, **portal de solo lectura para el cliente**, **resumen semanal por correo**, **exportar todo a Excel**, **guía de primeros pasos**, **estado de sincronización**, **búsqueda global** (Ctrl/⌘+K). Dos migraciones (0006, 0007) aplicadas por `deploy.mjs`.
 
 ## Novedades 3.22.0
 

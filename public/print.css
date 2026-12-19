@@ -12,3 +12,4 @@
 .chart-live{position:relative}.chart-tip{position:absolute;top:4px;z-index:2;padding:5px 9px;border-radius:6px;background:#123f54;color:#fff;font-size:12px;line-height:1.3;pointer-events:none;white-space:nowrap}.chart-hint{margin:4px 0 0;font-size:11px;color:#6b7c86}.chart-reset{margin:6px 0 0;padding:6px 12px;border:1px solid #8098a3;border-radius:6px;background:#fff;color:#123f54;font-size:12px;cursor:pointer}
 @media print{.chart-tip,.chart-hint,.chart-reset{display:none!important}}
 .doc-chart-events{margin:6px 0 0;padding-left:18px;font-size:11px;color:#243844}.doc-chart-events li{margin:1px 0}
+.doc-sub{margin:14px 0 6px;font-size:13px}

@@ -75,6 +75,14 @@ export function normalizeCharts(list) {
       const bars = raw.bars.map(b => { if (!b || typeof b.label !== 'string' || !b.label.trim() || b.label.length > 120 || !finite(b.v) || Math.abs(b.v) > 1e15) throw new Error('Barra de gráfico inválida.'); return {label: b.label.trim(), v: b.v}; });
       return {id: raw.id, title, unit: text(raw.unit ?? '', 30).trim(), source, note: text(raw.note ?? '', 500), tz, kind: 'bars', bars, points: []};
     }
+    if (raw.kind === 'multi') {
+      if (!Array.isArray(raw.series) || raw.series.length < 2 || raw.series.length > 6) throw new Error('Un gráfico combinado necesita entre 2 y 6 series.');
+      const series = raw.series.map(se => {
+        if (!se || typeof se.label !== 'string' || !se.label.trim() || se.label.length > 80 || !Array.isArray(se.points) || se.points.length < 2 || se.points.length > chartLimits.maxPoints) throw new Error('Serie de gráfico inválida.');
+        return {label: se.label.trim(), points: se.points.map(p => { if (!p || !Number.isInteger(p.t) || p.t < chartLimits.minTime || p.t > chartLimits.maxTime || !finite(p.v) || Math.abs(p.v) > 1e15) throw new Error('Punto de gráfico inválido.'); return {t: p.t, v: p.v}; }).sort((x, y) => x.t - y.t)};
+      });
+      return {id: raw.id, title, unit: text(raw.unit ?? '', 30).trim(), source, note: text(raw.note ?? '', 500), tz, kind: 'multi', normalize: raw.normalize === true, series, points: []};
+    }
     if (!Array.isArray(raw.points) || raw.points.length < 2 || raw.points.length > chartLimits.maxPoints) throw new Error(`Cada gráfico necesita entre 2 y ${chartLimits.maxPoints} puntos.`);
     const points = raw.points.map(p => {
       if (!p || !Number.isInteger(p.t) || p.t < chartLimits.minTime || p.t > chartLimits.maxTime || !finite(p.v) || Math.abs(p.v) > 1e15) throw new Error('Punto de gráfico inválido.');
@@ -133,6 +141,22 @@ export function chartSvg(chart, {width = 720, height = 260, from, to} = {}) {
 }
 
 
+export const seriesColors = ['#123f54', '#d9822b', '#149a86', '#a23b72', '#5b6ee1', '#7a8b2b'];
+/** SVG con varias series sobre el mismo eje de tiempo. Con «normalize», cada serie se muestra de 0 a 100 % de su propio rango. */
+export function multiSvg(chart, {width = 720, height = 280} = {}) {
+  const m = {...chartMargins, t: 30}, w = width - m.l - m.r, h = height - m.t - m.b, r1 = n => Math.round(n * 10) / 10;
+  const all = chart.series.flatMap(se => se.points), t0 = Math.min(...all.map(p => p.t)), t1 = Math.max(...all.map(p => p.t)), span = Math.max(1, t1 - t0);
+  const ranges = chart.series.map(se => { const vs = se.points.map(p => p.v); return [Math.min(...vs), Math.max(...vs)]; });
+  const val = (i, v) => chart.normalize ? ((ranges[i][1] === ranges[i][0]) ? 50 : (v - ranges[i][0]) / (ranges[i][1] - ranges[i][0]) * 100) : v;
+  const values = chart.series.flatMap((se, i) => se.points.map(p => val(i, p.v))), scale = niceScale(Math.min(...values), Math.max(...values));
+  const x = t => m.l + ((t - t0) / span) * w, y = v => m.t + h - ((v - scale.lo) / (scale.hi - scale.lo)) * h;
+  const grid = scale.values.map(v => `<line x1="${m.l}" x2="${m.l + w}" y1="${r1(y(v))}" y2="${r1(y(v))}" stroke="#d5dde2"/><text x="${m.l - 6}" y="${r1(y(v)) + 3.5}" text-anchor="end" font-size="10" fill="#41555f">${e(number(v))}${chart.normalize ? ' %' : ''}</text>`).join('');
+  const xLabels = Array.from({length: 5}, (_, i) => t0 + (span * i) / 4).map((t, i) => `<text x="${r1(x(t))}" y="${m.t + h + 17}" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}" font-size="10" fill="#41555f">${e(formatTime(t, chart.tz, span))}</text>`).join('');
+  const lines = chart.series.map((se, i) => `<polyline points="${se.points.map(p => `${r1(x(p.t))},${r1(y(val(i, p.v)))}`).join(' ')}" fill="none" stroke="${seriesColors[i]}" stroke-width="2" stroke-linejoin="round"/>`).join('');
+  const legend = chart.series.map((se, i) => `<g transform="translate(${m.l + i * Math.floor(w / chart.series.length)},12)"><rect width="10" height="10" y="-8" fill="${seriesColors[i]}"/><text x="14" font-size="10" fill="#243844">${e(se.label.length > 22 ? se.label.slice(0, 21) + '…' : se.label)}</text></g>`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${e('Gráfico combinado: ' + chart.title)}" font-family="Arial,Helvetica,sans-serif"><title>${e(chart.title)}</title><rect width="${width}" height="${height}" fill="#fff"/>${grid}<line x1="${m.l}" x2="${m.l}" y1="${m.t}" y2="${m.t + h}" stroke="#6b7c86"/><line x1="${m.l}" x2="${m.l + w}" y1="${m.t + h}" y2="${m.t + h}" stroke="#6b7c86"/>${xLabels}${lines}${legend}</svg>`;
+}
+
 /** SVG de barras horizontales: compara lecturas del mismo informe (por ejemplo, Modo 1 frente a Modo 2). */
 export function barsSvg(chart, {width = 720} = {}) {
   const bars = chart.bars, rowH = 30, m = {l: 230, r: 70, t: 8, b: 8}, height = m.t + m.b + bars.length * rowH, w = width - m.l - m.r;
@@ -143,6 +167,7 @@ export function barsSvg(chart, {width = 720} = {}) {
 }
 
 export function chartFigure(chart, index) {
+  if (chart.kind === 'multi') return `<figure class="doc-chart"><figcaption><b>Gráfico ${index + 1}. </b>${e(chart.title)}${chart.unit ? ` <span>(${e(chart.unit)})</span>` : ''}${chart.normalize ? ' <span>· cada serie en % de su rango</span>' : ''}</figcaption>${multiSvg(chart)}${chart.note ? `<p class="doc-chart-note">${e(chart.note)}</p>` : ''}</figure>`;
   if (chart.kind === 'bars') return `<figure class="doc-chart"><figcaption><b>Gráfico ${index + 1}. </b>${e(chart.title)}${chart.unit ? ` <span>(${e(chart.unit)})</span>` : ''}</figcaption>${barsSvg(chart)}${chart.note ? `<p class="doc-chart-note">${e(chart.note)}</p>` : ''}</figure>`;
   const s = chartSummary(chart.points), unit = chart.unit ? ' ' + chart.unit : '';
   const origin = {history: 'Historial del equipo', energy: 'Datos importados', manual: 'Registro manual'}[chart.source];

@@ -1,9 +1,10 @@
+import {entityKinds} from './catalogs.js';
 import {canSyncEntity} from './recovery.js';
 import * as store from './store.js';
 import {dataForSync,uid} from './domain.js';
 export const syncState={status:'local',message:'Guardado en este dispositivo',configured:false,user:null,capabilities:{},lastSync:null,serverReachable:false,checkedAt:null};
 let running=null,timer,notify=()=>{},failures=0;const uploadedAssets=new Map();
-const syncOrder=['companies','customers','sites','equipment','reportTemplates','manuals','alertRules','reports','tasks','workOrders'];
+const syncOrder=['companies','customers','sites','equipment','reportTemplates','manuals','alertRules','parts','contracts','instruments','reports','tasks','workOrders'];
 export function subscribeSync(fn){notify=fn;}
 function update(values){Object.assign(syncState,values);notify(syncState);}
 export async function api(path,body,method=body===undefined?'GET':'POST'){
@@ -41,7 +42,7 @@ async function runSynchronization(){
   await processWorkflow();
   const reviews=(await store.all('meta')).filter(x=>x.id.startsWith('workflow:')&&x.value?.state==='error').length;
   let cursor=await store.meta('cursorV4',0),more=true;
-  while(more){const result=await api(`/api/sync/pull?protocol=4&since=${cursor}`);for(const item of result.items){const local=await store.get(item.kind,item.id);if(local&&local._sync?.version===item.version)continue;item.data=await hydrate(item.data);await store.receive(item.kind,item);}cursor=result.cursor;await store.setMeta('cursorV4',cursor);more=result.more;}
+  while(more){const result=await api(`/api/sync/pull?protocol=4&since=${cursor}`);for(const item of result.items){if(!entityKinds.includes(item.kind))continue;const local=await store.get(item.kind,item.id);if(local&&local._sync?.version===item.version)continue;item.data=await hydrate(item.data);await store.receive(item.kind,item);}cursor=result.cursor;await store.setMeta('cursorV4',cursor);more=result.more;}
   const conflicts=await store.conflicts();conflicted ||= conflicts.length>0;
   const at=new Date().toISOString();await store.setMeta('lastSync',at);failures=0;update({status:rejected||reviews?'error':blocked?'blocked':conflicted?'conflict':'synced',message:rejected||reviews?`${rejected} registros sin enviar · ${reviews} solicitudes por revisar. Abre Sincronización para ver el detalle.`:blocked?`${blocked} registros locales requieren permisos o pertenecen a otra empresa`:conflicted?'Hay cambios que necesitan revisión':'Cambios sincronizados',lastSync:at});
  }catch(error){failures++;if(error.status===401)update({status:'login',user:null,message:'Tu sesión venció. Inicia sesión para sincronizar.'});else update({status:'error',message:error.message||'No se pudo sincronizar. Tus datos siguen guardados localmente.'});}

@@ -1,12 +1,12 @@
 // Ficha pública de un equipo (la que abre el QR de la etiqueta): solo datos del equipo e historial de informes emitidos.
 // No incluye cliente, instalación, técnicos, hallazgos, fotos ni precios. Todo texto pasa por escapeHtml.
 import {escapeHtml as e,safeImage} from '../public/js/domain.js';
-const hex=(v,f)=>/^#[0-9a-fA-F]{6}$/.test(String(v||''))?v:f;
-const date=(iso)=>/^\d{4}-\d{2}-\d{2}$/.test(String(iso||''))?new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'}).format(new Date(iso+'T12:00:00Z')):'—';
-const short=(iso)=>/^\d{4}-\d{2}-\d{2}$/.test(String(iso||''))?new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',day:'2-digit',month:'short',year:'numeric'}).format(new Date(iso+'T12:00:00Z')).replace('.',''):'—';
-const chips={'Conforme':['ok','Conforme'],'Con observaciones':['warn','Con observaciones'],'No conforme':['bad','No conforme'],'Inspección parcial':['mute','Inspección parcial']};
+export const hex=(v,f)=>/^#[0-9a-fA-F]{6}$/.test(String(v||''))?v:f;
+export const date=(iso)=>/^\d{4}-\d{2}-\d{2}$/.test(String(iso||''))?new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'}).format(new Date(iso+'T12:00:00Z')):'—';
+export const short=(iso)=>/^\d{4}-\d{2}-\d{2}$/.test(String(iso||''))?new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',day:'2-digit',month:'short',year:'numeric'}).format(new Date(iso+'T12:00:00Z')).replace('.',''):'—';
+export const chips={'Conforme':['ok','Conforme'],'Con observaciones':['warn','Con observaciones'],'No conforme':['bad','No conforme'],'Inspección parcial':['mute','Inspección parcial']};
 export const waNumber=v=>{const d=String(v||'').replace(/\D/g,'');return d.length===9&&d.startsWith('9')?'56'+d:/^\d{10,15}$/.test(d)?d:'';};
-const webUrl=v=>{const t=String(v||'').trim();if(!t)return '';const u=/^https?:\/\//i.test(t)?t:'https://'+t;try{const p=new URL(u);return ['http:','https:'].includes(p.protocol)?p.href:'';}catch{return '';}};
+export const webUrl=v=>{const t=String(v||'').trim();if(!t)return '';const u=/^https?:\/\//i.test(t)?t:'https://'+t;try{const p=new URL(u);return ['http:','https:'].includes(p.protocol)?p.href:'';}catch{return '';}};
 /** Reduce los datos crudos a lo que puede verse públicamente. */
 export function equipmentCard({equipment,company,reports,orders},today=new Date().toISOString().slice(0,10)){
  const latest=new Map();
@@ -24,14 +24,7 @@ export function equipmentCard({equipment,company,reports,orders},today=new Date(
   company:{name:String(company.tradeName||company.name||'').slice(0,200),legal:String(company.name||'').slice(0,200),logo:safeImage(company.logo)&&String(company.logo).startsWith('data:')?company.logo:'',color:hex(company.color,'#123f54'),accent:hex(company.accent,'#129e85'),phone:String(company.phone||'').slice(0,40),email:String(company.email||'').slice(0,200),website:webUrl(company.website),address:[company.address,company.city].filter(Boolean).join(', ').slice(0,300)},
   services,next,total:latest.size};
 }
-export function equipmentPageHtml(card,equipmentId=''){
- const {equipment:q,company:c,services,next}=card,title=q.name||q.tag||'Equipo',last=services[0];
- const spec=[['Marca',q.brand],['Modelo',q.model],['N.º de serie',q.serial],['Tipo',q.type],['Ubicación',q.location]].filter(([,v])=>v);
- const wa=waNumber(c.phone),msg=`Hola, necesito atención para el equipo ${q.tag||title}${q.brand||q.model?` (${[q.brand,q.model].filter(Boolean).join(' ')}`+(q.serial?`, serie ${q.serial}`:'')+')':''}.`;
- const actions=[wa?`<a class="btn primary" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" rel="noopener">Escribir por WhatsApp</a>`:'',c.phone?`<a class="btn" href="tel:+${waNumber(c.phone)||String(c.phone).replace(/[^\d]/g,'')}">Llamar</a>`:'',c.email?`<a class="btn" href="mailto:${e(c.email)}?subject=${encodeURIComponent('Servicio para '+(q.tag||title))}&body=${encodeURIComponent(msg)}">Enviar correo</a>`:''].join('');
- const timeline=services.length?`<ol class="timeline">${services.map(s=>`<li><time>${e(short(s.date))}</time><div><b>${e(s.type)}</b><div class="meta">${s.result?`<span class="chip ${chips[s.result][0]}">${e(chips[s.result][1])}</span>`:''}${s.folio?`<span>Informe ${e(s.folio)}</span>`:''}</div></div></li>`).join('')}</ol>`:'<p class="empty">Aún no hay servicios registrados para este equipo. Cuando se emita el primer informe, aparecerá aquí.</p>';
- return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="${e(c.color)}"><title>${e(title)} · ${e(c.name)}</title><style>
-:root{--p:${e(c.color)};--a:${e(c.accent)};--bg:#f1f5f7;--card:#fff;--ink:#1d3140;--mute:#5d7280;--line:#dbe4e9}
+export const publicStyle=c=>`:root{--p:${e(c.color)};--a:${e(c.accent)};--bg:#f1f5f7;--card:#fff;--ink:#1d3140;--mute:#5d7280;--line:#dbe4e9}
 @media(prefers-color-scheme:dark){:root{--bg:#0f1a21;--card:#17252e;--ink:#e6eef2;--mute:#9fb3bf;--line:#26394467}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
 header{background:linear-gradient(135deg,var(--p),color-mix(in srgb,var(--p) 70%,#000));color:#fff;padding:22px 20px 84px}
@@ -48,7 +41,15 @@ h2{margin:0 0 12px;font-size:18px}.timeline{list-style:none;margin:0;padding:0;p
 .meta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--mute);margin-top:2px}.chip{padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}.chip.ok{background:#dff5ea;color:#14663f}.chip.warn{background:#fdf0d4;color:#8a5a00}.chip.bad{background:#fbe1df;color:#a3261c}.chip.mute{background:#e6ecef;color:#46606d}
 .empty{color:var(--mute);margin:0}.cta{display:grid;gap:12px}.cta p{margin:0;color:var(--mute)}.actions{display:flex;gap:10px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 18px;border-radius:12px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:700;background:var(--card)}.btn.primary{background:var(--a);border-color:var(--a);color:#fff}
 .warn-banner{background:#fdf0d4;color:#6f4900;border:1px solid #f0d28a;border-radius:12px;padding:10px 14px;font-size:14px}
-footer{max-width:720px;margin:0 auto 32px;padding:0 20px;color:var(--mute);font-size:12px;text-align:center}footer a{color:inherit}
+footer{max-width:720px;margin:0 auto 32px;padding:0 20px;color:var(--mute);font-size:12px;text-align:center}footer a{color:inherit}`;
+export function equipmentPageHtml(card,equipmentId=''){
+ const {equipment:q,company:c,services,next}=card,title=q.name||q.tag||'Equipo',last=services[0];
+ const spec=[['Marca',q.brand],['Modelo',q.model],['N.º de serie',q.serial],['Tipo',q.type],['Ubicación',q.location]].filter(([,v])=>v);
+ const wa=waNumber(c.phone),msg=`Hola, necesito atención para el equipo ${q.tag||title}${q.brand||q.model?` (${[q.brand,q.model].filter(Boolean).join(' ')}`+(q.serial?`, serie ${q.serial}`:'')+')':''}.`;
+ const actions=[wa?`<a class="btn primary" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" rel="noopener">Escribir por WhatsApp</a>`:'',c.phone?`<a class="btn" href="tel:+${waNumber(c.phone)||String(c.phone).replace(/[^\d]/g,'')}">Llamar</a>`:'',c.email?`<a class="btn" href="mailto:${e(c.email)}?subject=${encodeURIComponent('Servicio para '+(q.tag||title))}&body=${encodeURIComponent(msg)}">Enviar correo</a>`:''].join('');
+ const timeline=services.length?`<ol class="timeline">${services.map(s=>`<li><time>${e(short(s.date))}</time><div><b>${e(s.type)}</b><div class="meta">${s.result?`<span class="chip ${chips[s.result][0]}">${e(chips[s.result][1])}</span>`:''}${s.folio?`<span>Informe ${e(s.folio)}</span>`:''}</div></div></li>`).join('')}</ol>`:'<p class="empty">Aún no hay servicios registrados para este equipo. Cuando se emita el primer informe, aparecerá aquí.</p>';
+ return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="${e(c.color)}"><title>${e(title)} · ${e(c.name)}</title><style>
+${publicStyle(c)}
 </style></head><body${/^[A-Za-z0-9_-]{1,100}$/.test(equipmentId)?` data-eq="${equipmentId}"`:''}><header><div class="brand"><div class="logo">${c.logo?`<img src="${e(c.logo)}" alt="">`:`<b>${e((c.name||'S').slice(0,1).toUpperCase())}</b>`}</div><div><small>Ficha técnica del equipo</small><strong>${e(c.name)}</strong></div></div></header><main>
 <section class="card">${q.tag?`<span class="tag">${e(q.tag)}</span>`:''}<h1>${e(title)}</h1><p class="sub">${e([q.type,q.brand,q.model].filter(Boolean).join(' · ')||'Equipo registrado')}</p>${spec.length?`<dl class="spec">${spec.map(([k,v])=>`<div><dt>${e(k)}</dt><dd>${e(v)}</dd></div>`).join('')}</dl>`:''}</section>
 ${next?.overdue?`<div class="warn-banner">Mantención programada para el ${e(date(next.date))}: está pendiente.</div>`:''}

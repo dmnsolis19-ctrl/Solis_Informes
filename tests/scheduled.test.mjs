@@ -154,3 +154,13 @@ test('la tarea programada completa corre sin correo configurado y limpia sesione
   await Promise.all(pending);
   env.DB.close();
 });
+
+test('los lunes el resumen suma calibraciones, repuestos y contratos por atender', async () => {
+  const {buildDigest} = await import('../worker/scheduled.js');
+  const user = {id: 'u', role: 'admin', companyIds: ['*']}, base = {reports: [], tasks: [], orders: [], rules: [], shares: [], timeZone: 'America/Santiago', appUrl: '', appName: 'SOLIS'};
+  const data = {...base, instruments: [{companyId: 'c1', name: 'Multímetro', calibrationDue: '2026-12-01'}], parts: [{companyId: 'c1', name: 'Filtro', stock: '1', minStock: '2'}], contracts: [{companyId: 'c1', name: 'Contrato Norte', customerId: 'k', status: 'Vigente', endDate: '2027-01-10'}]};
+  const monday = buildDigest(user, data, '2026-12-21', Date.parse('2026-12-21T12:00:00Z'));
+  assert.match(monday.subject, /Resumen semanal · 3 puntos pendientes/);
+  assert.match(monday.text, /Multímetro/); assert.match(monday.text, /quedan 1 \(mínimo 2\)/); assert.match(monday.text, /Contrato Norte/);
+  assert.equal(buildDigest(user, data, '2026-12-22', Date.parse('2026-12-22T12:00:00Z')), null);
+});
