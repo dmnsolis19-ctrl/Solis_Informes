@@ -1,3 +1,14 @@
+# 3.18.0 · Informes armados con IA o con Claude, gráficos dinámicos y entrega inmediata · 19 de diciembre de 2026
+
+- **Armar con IA** (botón en el editor, solo en Borrador): escribes el contexto y la IA propone objetivo, alcance, actividades, diagnóstico, conclusiones, recomendaciones, las secciones de la plantilla y la descripción de cada foto (se analizan hasta 8 fotos, reducidas antes de enviarlas). Se revisa **bloque por bloque**: usar, agregar al final, reemplazar u omitir; nada se incorpora sin confirmación y cada bloque queda en el historial. Usa solo la IA de Cloudflare (Workers AI); no hay proveedores de pago. Límite diario configurable (`AI_DRAFT_DAILY_LIMIT`, 10 por defecto) y análisis de fotos desactivable (`AI_VISION=off`).
+- **Armar con Claude (sin costo)**: en Plantillas, copias las instrucciones con la estructura exacta de la plantilla, las pegas en tu conversación con Claude con tus notas y fotos, y pegas la respuesta en la aplicación. Se crea un borrador validado (solo textos y campos conocidos; nunca firmas, estados ni identificadores) y las descripciones de fotos se aplican en el mismo orden al agregarlas.
+- **Gráficos dinámicos**: «Presentar gráficos al cliente» (toca un punto para ver valor y hora, arrastra para acercar, restablecer) y el mismo visor en el enlace compartido del cliente (política de seguridad con `script-src 'self'` solo cuando el informe tiene gráficos). El PDF conserva el gráfico fijo.
+- **Gráfico de barras desde las mediciones** («Comparar mediciones»): compara lecturas de la misma unidad (por ejemplo, Modo 1 frente a Modo 2). Sirve para cualquier plantilla.
+- **Entrega inmediata**: el enlace privado muestra un código QR para que el cliente lo escanee en el momento.
+- **Nuevo informe desde un equipo** arrastra contacto, responsable, ubicación e intervalo de la visita anterior y recuerda los hallazgos pendientes.
+- Requiere desplegar el Worker; sin migración D1.
+- 326 pruebas automáticas superadas y 43 pruebas de navegador superadas.
+
 # 3.17.0 · Informe firmable de sistema híbrido · 19 de diciembre de 2026
 
 - Nueva plantilla **Puesta en marcha sistema híbrido (generador + paneles + baterías)** (folio `PH`, código `TEC-HIB-001`, grupo Electricidad). Precarga los equipos (3 × Victron MultiPlus-II 48/10000/140, Cerbo GX, 6 × Pylontech UP5000, generador con controlador PS0600, paneles), 24 mediciones en blanco con su unidad (Modo 1 solo generador, Modo 2 generador + paneles y parámetros del generador), el checklist de 10 puntos (Atención y No conforme exigen observación) y las 6 secciones de redacción (equipos, problema y solución, modos 1 y 2, lógica de arranque y parada por SOC, tiempo estimado de carga).
