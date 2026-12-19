@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newCompany,normalizeReport,templates} from '../public/js/domain.js';
-import {claudeBrief,importClaudeReport,importLimits} from '../public/js/claude-import.js';
+import {claudeBrief,importClaudeReport,importLimits,matchEquipment} from '../public/js/claude-import.js';
 import {validateReportData} from '../worker/validation.js';
 const company={...newCompany(),id:'c1',name:'SOLIS Ingeniería'};
 const skeleton=key=>JSON.parse(/```json\n([\s\S]*?)```/.exec(claudeBrief(key,company))[1]);
@@ -58,4 +58,21 @@ test('el horómetro viaja en el JSON, se normaliza y el informe lo muestra en cu
  const {renderDocument}=await import('../public/js/render.js');r.report.serviceDate='2026-12-05';
  const html=renderDocument(r.report,'');assert.match(html,/Horómetro/);assert.match(html,/1674\.93 h/);assert.match(html,/1924\.93 h/);assert.match(html,/Fecha estimada/);assert.match(html,/06\/02\/2027|6 feb|2027/);
  const none=renderDocument(importClaudeReport(JSON.stringify({informe:{objective:'x'}}),{templateKey:'general',company}).report,'');assert.doesNotMatch(none,/Próximo mantenimiento/);
+});
+
+test('acepta tipo de mantención válido y estado/resolución de hallazgos',()=>{
+ const text=JSON.stringify({informe:{title:'Mantención',maintenanceType:'preventivo',findings:[{title:'Fuga',description:'d',recommendation:'r',priority:'Alta',status:'resuelto',resolution:'Se cambió la manguera'},{title:'Ruido',description:'d',recommendation:'r',status:'resuelto'},{title:'Otro',description:'d',recommendation:'r',status:'inventado',resolution:'x'}]}});
+ const {report}=importClaudeReport(text,{templateKey:'generator',company});
+ assert.equal(report.maintenanceType,'Preventivo');
+ assert.deepEqual(report.findings.map(f=>[f.status,f.resolution]),[['Resuelto','Se cambió la manguera'],['Pendiente',''],['Pendiente','']]);
+ const other=importClaudeReport(JSON.stringify({informe:{title:'X',maintenanceType:'Cualquiera'}}),{templateKey:'generator',company}).report;
+ assert.notEqual(other.maintenanceType,'Cualquiera');
+ assert.match(skeleton('generator').informe.maintenanceType,/Preventivo/);
+});
+test('matchEquipment detecta el equipo por TAG o por serie sin distinguir formato',()=>{
+ const list=[{id:'a',tag:'GE-01',serial:'S-100'},{id:'b',tag:'GE-02',serial:'XYZ 9'}];
+ assert.equal(matchEquipment({equipment:{assetTag:'ge 01'}},list).id,'a');
+ assert.equal(matchEquipment({equipment:{assetTag:'',serial:'xyz-9'}},list).id,'b');
+ assert.equal(matchEquipment({equipment:{assetTag:'NO'}},list),null);
+ assert.equal(matchEquipment({equipment:{}},list),null);
 });

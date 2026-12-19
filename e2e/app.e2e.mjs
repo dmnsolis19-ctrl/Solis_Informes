@@ -1524,6 +1524,32 @@ test('Armar con Claude: se copian las instrucciones, se pega la respuesta y las 
   await context.close();
 });
 
+test('Armar con Claude: se vincula al equipo del catálogo (detecta el TAG) y el catálogo manda sobre el JSON', async () => {
+  const {context, page} = await newPage();
+  await openApp(page);
+  await createCompany(page);
+  await page.evaluate(async () => {
+    const db = await import('/js/store.js'), {newCatalog} = await import('/js/catalogs.js');
+    const company = (await db.all('companies'))[0];
+    const customer = Object.assign(newCatalog('customers', company.id), {name: 'Minera Catálogo SpA'}); await db.saveEntity('customers', customer);
+    const site = Object.assign(newCatalog('sites', company.id), {name: 'Planta Catálogo', customerId: customer.id}); await db.saveEntity('sites', site);
+    await db.saveEntity('equipment', Object.assign(newCatalog('equipment', company.id), {name: 'Generador', tag: 'GEN-77', brand: 'Cummins', model: 'C33', serial: 'S-77', customerId: customer.id, siteId: site.id}));
+  });
+  await page.reload(); await page.locator('.app-shell, main').first().waitFor();
+  await page.getByText('Plantillas').first().click();
+  await page.getByRole('button', {name: 'Armar con Claude'}).first().click();
+  assert.equal(await page.locator('#claude-equipment').inputValue(), 'auto');
+  await page.selectOption('#claude-template', 'generator');
+  const reply = JSON.stringify({informe: {title: 'Mantención vinculada', maintenanceType: 'preventivo', customerCompany: 'Otro nombre', site: 'Otro sitio', equipment: {assetTag: 'gen 77', brand: 'Marca del JSON', location: 'Caseta norte'}, findings: [{title: 'Fuga', description: 'Fuga menor.', recommendation: 'Cambiar.', priority: 'Alta', status: 'Resuelto', resolution: 'Se cambió la manguera'}]}});
+  await page.fill('#claude-text', reply);
+  await page.getByRole('button', {name: 'Crear borrador'}).click();
+  await page.locator('.editor-grid').waitFor();
+  const r = await page.evaluate(async () => { const db = await import('/js/store.js'); const x = (await db.all('reports')).find(r => r.title === 'Mantención vinculada'); return {ref: !!x.equipmentRef, customer: x.customerCompany, site: x.site, brand: x.equipment.brand, location: x.equipment.location, type: x.maintenanceType, fstatus: x.findings[0].status, fres: x.findings[0].resolution}; });
+  assert.deepEqual(r, {ref: true, customer: 'Minera Catálogo SpA', site: r.site, brand: 'Cummins', location: 'Caseta norte', type: 'Preventivo', fstatus: 'Resuelto', fres: 'Se cambió la manguera'});
+  assert.match(r.site, /Planta Catálogo/);
+  await context.close();
+});
+
 test('presentar gráficos: toca para ver el valor, arrastra para acercar y restablece; el gráfico de barras compara mediciones', async () => {
   const {context, page} = await newPage();
   await openApp(page);
