@@ -11,14 +11,14 @@ const equipmentFields=['equipmentType','brand','model','serial','assetTag','year
 /** Texto para pegar en una conversación con Claude: instrucciones + estructura vacía de la plantilla elegida. */
 export function claudeBrief(templateKey,company){
  const t=templates[templateKey]||templates.general,base=newReport(templateKey,company,'');
- const skeleton={informe:{title:base.title,serviceDate:'AAAA-MM-DD',customerCompany:'',customerName:'',customerRole:'',site:'',workOrder:'',technician:'',
+ const skeleton={informe:{title:base.title,serviceDate:'AAAA-MM-DD',maintenanceType:(t.serviceOptions||[]).join(' | '),customerCompany:'',customerName:'',customerRole:'',site:'',workOrder:'',technician:'',
   objective:'',scope:'',initialCondition:'',workPerformed:'',diagnosis:'',conclusions:'',recommendations:'',result:results.join(' | '),
   equipment:Object.fromEntries(Object.entries(base.equipment).filter(([k,v])=>equipmentFields.includes(k)&&v!==''&&k!=='fuel'&&k!=='phase').slice(0,8)),
   ...(templateKey==='generator'?{schedule:{hourmeter:'',interval:base.schedule.interval,avgDailyHours:''}}:{}),
   measurements:base.measurements.map(m=>({label:m.label,value:'',unit:m.unit})),
   checklist:base.checklist.map(c=>({label:c.label,condition:conditions.join(' | '),notes:''})),
   customSections:base.customSections.map(s=>({title:s.title,content:''})),
-  findings:[{title:'',description:'',recommendation:'',priority:priorities.join(' | '),owner:'',dueDate:'AAAA-MM-DD'}],
+  findings:[{title:'',description:'',recommendation:'',priority:priorities.join(' | '),status:'Pendiente | En curso | Resuelto',resolution:'(solo si está Resuelto: qué se hizo)',owner:'',dueDate:'AAAA-MM-DD'}],
   photoCaptions:['Descripción de la foto 1','Descripción de la foto 2']}};
  return `Eres un asistente que redacta informes técnicos en español de Chile para SOLIS Field Pro. Voy a darte el contexto del trabajo (notas, mediciones y fotografías). Con eso llena la estructura JSON de abajo para la plantilla «${t.label}».
 
@@ -44,6 +44,9 @@ function extractJson(text){
  if(a<0||b<=a)throw new Error('No encontré un JSON en el texto pegado. Copia la respuesta completa de Claude, incluido el bloque con llaves { }.');
  try{return JSON.parse(body.slice(a,b+1));}catch{throw new Error('El JSON está incompleto o tiene errores. Pídele a Claude: «devuélveme el JSON completo y válido, en un solo bloque».');}
 }
+/** Busca en el catálogo el equipo del informe por TAG o por número de serie (sin distinguir mayúsculas). */
+export function matchEquipment(report,list){const tag=canon(report?.equipment?.assetTag),serial=canon(report?.equipment?.serial);if(!tag&&!serial)return null;
+ return list.find(x=>tag&&canon(x.tag)===tag)||list.find(x=>serial&&canon(x.serial)===serial)||null;}
 /** Crea un informe nuevo (Borrador) con lo que trae el JSON. Devuelve {report, captions, warnings, filled}. */
 export function importClaudeReport(text,{templateKey='general',company,folio=''}={}){
  const data=extractJson(text),src=data&&typeof data==='object'&&!Array.isArray(data)?(data.informe&&typeof data.informe==='object'?data.informe:data):null;
@@ -53,6 +56,7 @@ export function importClaudeReport(text,{templateKey='general',company,folio=''}
  for(const k of shortFields)if(clean(src[k],importLimits.maxShort)){r[k]=clean(src[k],importLimits.maxShort);filled++;}
  if(/^\d{4}-\d{2}-\d{2}$/.test(String(src.serviceDate||''))&&!Number.isNaN(Date.parse(src.serviceDate)))r.serviceDate=src.serviceDate;
  if(results.includes(src.result))r.result=src.result;
+ if(clean(src.maintenanceType,60)&&(templates[templateKey]?.serviceOptions||[]).some(x=>canon(x)===canon(src.maintenanceType)))r.maintenanceType=templates[templateKey].serviceOptions.find(x=>canon(x)===canon(src.maintenanceType));
  if(src.schedule&&typeof src.schedule==='object')for(const k of ['hourmeter','interval','avgDailyHours']){const n=Number(String(src.schedule[k]??'').replace(',','.'));if(String(src.schedule[k]??'').trim()!==''&&Number.isFinite(n)&&n>=0&&n<=10000000){r.schedule[k]=String(n);filled++;}}
  if(src.equipment&&typeof src.equipment==='object')for(const k of equipmentFields){const v=clean(src.equipment[k],200);if(v){r.equipment[k]=v;filled++;}}
  if(Array.isArray(src.measurements)){
@@ -75,8 +79,8 @@ export function importClaudeReport(text,{templateKey='general',company,folio=''}
  }
  if(Array.isArray(src.findings)){
   for(const f of src.findings.slice(0,importLimits.maxFindings)){const title=clean(f?.title,200),description=clean(f?.description,2000),recommendation=clean(f?.recommendation,2000);if(!title||!description||!recommendation){if(title)warnings.push(`Hallazgo incompleto omitido: «${title.slice(0,60)}».`);continue;}
-   const priority=priorities.find(x=>canon(x)===canon(f.priority))||'Media',due=/^\d{4}-\d{2}-\d{2}$/.test(String(f.dueDate||''))?f.dueDate:'';
-   r.findings.push({id:uid(),title,description,priority,recommendation,owner:clean(f.owner,200),dueDate:due,status:'Pendiente',resolution:'',equipmentTag:r.equipment.assetTag||'',photoIds:[]});filled++;}
+   const findingStatus=['Pendiente','En curso','Resuelto'].find(x=>canon(x)===canon(f.status))||'Pendiente',resolution=findingStatus==='Resuelto'?clean(f.resolution,2000):'',priority=priorities.find(x=>canon(x)===canon(f.priority))||'Media',due=/^\d{4}-\d{2}-\d{2}$/.test(String(f.dueDate||''))?f.dueDate:'';
+   r.findings.push({id:uid(),title,description,priority,recommendation,owner:clean(f.owner,200),dueDate:due,status:findingStatus==='Resuelto'&&!resolution?'Pendiente':findingStatus,resolution,equipmentTag:r.equipment.assetTag||'',photoIds:[]});filled++;}
  }
  const captions=Array.isArray(src.photoCaptions)?src.photoCaptions.slice(0,importLimits.maxCaptions).map(c=>clean(c,240)):[];
  if(!filled)throw new Error('El JSON no trae contenido de informe que pueda usar. Revisa que sea la estructura de la plantilla.');

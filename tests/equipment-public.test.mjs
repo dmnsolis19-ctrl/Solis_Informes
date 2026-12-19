@@ -67,3 +67,15 @@ test('una mantención vencida se avisa y solo cuentan las órdenes abiertas',()=
  const card=equipmentCard({equipment:{tag:'T'},company:{name:'E'},reports:[],orders:[{status:'Completada',dueDate:'2020-01-01',name:'vieja'},{status:'Planificada',dueDate:'2026-01-01',name:'atrasada'},{status:'Planificada',dueDate:'2027-01-01',name:'futura'}]},'2026-06-01');
  assert.equal(card.next.name,'atrasada');assert.equal(card.next.overdue,true);assert.match(equipmentPageHtml(card),/está pendiente/);
 });
+
+test('la ficha pública muestra la próxima mantención por horómetro y las horas de la última',()=>{
+ const base={equipment:{tag:'GE-1',name:'Grupo'},company:{name:'Solis'},orders:[]};
+ const rep={...newReport('generator',{...newCompany(),id:'c'},'M-1'),folio:'M-1',status:'Emitido',serviceDate:'2026-12-05',revision:0,schedule:{hourmeter:'1674,93',interval:'250',avgDailyHours:'10'}};
+ const card=equipmentCard({...base,reports:[rep]},'2026-12-19');
+ assert.equal(card.next.hours,1924.93);assert.equal(card.next.date,'2026-12-30');assert.equal(card.services[0].hours,1674.93);
+ const html=equipmentPageHtml(card,'e1');assert.match(html,/1674\.93 h/);assert.match(html,/A las 1924\.93 h/);
+ const noDaily=equipmentCard({...base,reports:[{...rep,schedule:{...rep.schedule,avgDailyHours:''}}]},'2026-12-19');
+ assert.equal(noDaily.next.date,'');assert.match(equipmentPageHtml(noDaily,'e1'),/<b>1924\.93 h<\/b>/);
+ const withOrder=equipmentCard({...base,reports:[rep],orders:[{status:'Planificada',dueDate:'2027-01-10',name:'Plan'}]},'2026-12-19');assert.equal(withOrder.next.date,'2027-01-10');
+ assert.equal(equipmentCard({...base,reports:[{...rep,schedule:{hourmeter:'',interval:'250',avgDailyHours:''}}]},'2026-12-19').next,null);
+});

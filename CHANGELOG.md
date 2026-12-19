@@ -1,3 +1,10 @@
+# 3.21.0 · Informes de Claude ligados al equipo y ficha QR más completa · 19 de diciembre de 2026
+
+- «Armar con Claude» tiene el selector **Equipo del catálogo**: por defecto detecta el equipo por TAG o serie del JSON; también puedes elegirlo o no vincular. Al vincular, cliente e instalación vienen del catálogo (el catálogo manda sobre el JSON; los datos extra del JSON se conservan) y el informe aparece en la ficha pública del equipo cuando se emite.
+- El JSON acepta `maintenanceType` (si coincide con las opciones de la plantilla) y, por hallazgo, `status` (Pendiente, En curso, Resuelto) y `resolution`.
+- La ficha pública del QR muestra las horas del horómetro en la última mantención y, si no hay orden de trabajo abierta, la próxima mantención por horómetro (fecha estimada si hay uso diario).
+- Sin migración. 338 pruebas automáticas superadas y 46 pruebas de navegador superadas.
+
 # 3.20.2 · Control por horómetro en cualquier plantilla · 19 de diciembre de 2026
 
 - En «Equipos» del editor hay un bloque **Control por horómetro** para todas las plantillas: horómetro actual, intervalo de mantenimiento (250 h por defecto) y uso promedio (h/día). El informe y el PDF muestran el horómetro, el **próximo mantenimiento** (lectura + intervalo) y la **fecha estimada** (fecha del servicio + intervalo ÷ uso diario) cuando hay una lectura. Los informes ya creados no cambian ni se pierden datos.
