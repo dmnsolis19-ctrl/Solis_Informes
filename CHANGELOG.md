@@ -1,3 +1,12 @@
+# 3.20.0 · Ficha pública del equipo por QR · 19 de diciembre de 2026
+
+- **Ficha pública sin iniciar sesión** en `/e/<código>`: la abre quien escanee el QR de la etiqueta. Muestra la marca de la empresa (logo, colores, teléfono, correo, sitio web y dirección tomados de «Empresas y marca»), los datos del equipo, última y próxima mantención (con aviso si está vencida), cantidad de servicios, línea de tiempo de los informes **emitidos** (solo la última revisión de cada folio, con su resultado) y botones de WhatsApp (con mensaje prellenado con TAG, marca, modelo y serie), llamada y correo. Móvil primero, modo oscuro automático, sin scripts.
+- **Si escanea alguien con sesión en la plataforma** (tú o tu equipo), la ficha pública no se muestra: la aplicación lo lleva directo al equipo, con su historial completo. Los demás ven solo la ficha pública y no tienen acceso a la aplicación.
+- **Privacidad:** no muestra cliente, instalación, notas internas, técnicos, hallazgos, fotos ni precios; no se indexa en buscadores (`noindex`) y no se guarda en caché. Cada equipo tiene su propio código aleatorio de 256 bits que se activa, desactiva o regenera desde «Etiqueta QR» (solo administrador o supervisor, con registro de auditoría). Un código desactivado o regenerado responde «ficha no disponible».
+- La etiqueta impresa usa la dirección pública cuando está activa; si no, sigue abriendo el equipo dentro de la plataforma con inicio de sesión. Hay que imprimir de nuevo las etiquetas después de activar la ficha.
+- Migración D1 `0005_equipment_public.sql` (tabla nueva, no toca datos existentes); `scripts/deploy.mjs` la aplica. El Worker cambia, así que hay que desplegar.
+- 333 pruebas automáticas superadas y 44 pruebas de navegador superadas.
+
 # 3.19.0 · Eventos en los gráficos · 19 de diciembre de 2026
 
 - **Marcar eventos sobre un gráfico de línea** («Marcar evento» en cada gráfico, en Mediciones): fecha y hora en la zona del gráfico y un texto de hasta 60 caracteres, por ejemplo «Arranque del generador», «Parada diurna» o «Cambio de filtro». Hasta 20 por gráfico, dentro del período graficado.

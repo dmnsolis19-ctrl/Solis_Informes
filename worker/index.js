@@ -2,6 +2,7 @@ import {enterpriseRoute} from './enterprise.js';
 import {getUser,createSession,cookie,rateLimit,sha256,randomToken,hashPassword,constantEqual} from './auth.js';
 import {HttpError,fail,jsonBody} from './validation.js';
 import {verificationPage} from './integrity.js';
+import {equipmentQrRoute,publicEquipmentPage} from './equipment-public.js';
 import {runScheduled} from './scheduled.js';
 import {securityRoute} from './security.js';
 import {checkSecondFactor} from './totp.js';
@@ -15,10 +16,11 @@ function originCheck(req){const origin=req.headers.get('Origin');if(origin&&orig
 async function route(req,env,ctx){
  const url=new URL(req.url),path=url.pathname;
  if(path.startsWith('/s/'))return publicShare(req,env,url);
+ if(path.startsWith('/e/'))return publicEquipmentPage(req,env,url);
  if(path.startsWith('/v/')){const match=path.match(/^\/v\/([a-f0-9]{32})\/?$/);if(!match)return new Response('Código no válido',{status:404,headers:baseHeaders});if(!env.DB)return new Response('Servicio no configurado',{status:503,headers:baseHeaders});if(!(await rateLimit(env,'verify:'+req.headers.get('CF-Connecting-IP'),60)))return new Response('Demasiadas solicitudes. Intenta más tarde.',{status:429,headers:baseHeaders});return verificationPage(env,match[1]);}
  if(!path.startsWith('/api/')){const asset=await env.ASSETS.fetch(req);const headers=new Headers(asset.headers);headers.set('X-Content-Type-Options','nosniff');headers.set('Referrer-Policy','no-referrer');for(const [name,value]of Object.entries(securityHeaders))headers.set(name,value);headers.set('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'");if(path==='/sw.js'||path==='/'||path.endsWith('.html'))headers.set('Cache-Control','no-cache');return new Response(asset.body,{status:asset.status,headers});}
  originCheck(req);
- if(path==='/api/status'&&req.method==='GET'){const user=await getUser(req,env);return json({version:'3.19.0',configured:!!env.DB&&!!env.BUCKET,user,capabilities:{ai:!!env.AI,pdf:!!env.BROWSER,email:!!env.RESEND_API_KEY&&!!env.EMAIL_FROM,transcription:!!env.AI,portal:true,workflow:true}});}
+ if(path==='/api/status'&&req.method==='GET'){const user=await getUser(req,env);return json({version:'3.20.0',configured:!!env.DB&&!!env.BUCKET,user,capabilities:{ai:!!env.AI,pdf:!!env.BROWSER,email:!!env.RESEND_API_KEY&&!!env.EMAIL_FROM,transcription:!!env.AI,portal:true,workflow:true}});}
  if(!env.DB||!env.BUCKET)fail(503,'Configura las conexiones DB y BUCKET en Cloudflare. El modo local sigue disponible.');
  if(['/api/setup','/api/login'].includes(path)&&req.method==='POST'){
   const b=await jsonBody(req,5000),email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||password.length>128)fail(400,'Correo o contraseña inválidos.');
@@ -40,6 +42,7 @@ async function route(req,env,ctx){
  const sync=await syncRoute(req,env,user,url);if(sync)return sync;
  const documents=await documentRoutes(req,env,user,url);if(documents)return documents;
  const ai=await aiRoute(req,env,user,url);if(ai)return ai;
+ const equipmentQr=await equipmentQrRoute(req,env,user,url);if(equipmentQr)return equipmentQr;
  fail(404,'Ruta no encontrada.');
 }
 export default {async fetch(req,env,ctx){try{return await route(req,env,ctx);}catch(error){if(error instanceof HttpError)return json({error:error.message,...error.extra},error.status);console.error('Request failed',error.name,error.message);return json({error:'No se pudo completar la operación. Tus cambios locales se conservan.'},500);}},async scheduled(event,env,ctx){if(!env.DB)return;ctx.waitUntil(runScheduled(env));}};

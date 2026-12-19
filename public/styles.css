@@ -181,3 +181,4 @@ html body .document-summary .text-btn{font-size:12.5px}
 .share-qr{display:flex;gap:14px;align-items:center;margin:12px 0}.share-qr svg{width:150px;height:150px;flex:none;background:#fff;padding:6px;border-radius:8px}
 .claude-entry{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}.claude-entry h3{margin:2px 0 4px}.claude-entry p{margin:0;max-width:60ch}.steps{padding-left:20px;display:grid;gap:6px}
 .chart-present .doc-chart-events{margin:6px 0 0;padding-left:18px;font-size:13px}.chart-events-edit{display:grid;gap:6px;margin-top:8px}.chart-events-edit li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;list-style:none}
+.public-card{margin:14px 0 8px;padding:12px 14px;border:1px solid var(--line,#dbe4e9);border-left:4px solid #9fb3bf;border-radius:10px;background:var(--surface,#fff)}.public-card.on{border-left-color:#129e85}.public-card p{margin:4px 0}

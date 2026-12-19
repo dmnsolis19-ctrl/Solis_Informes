@@ -1,0 +1,55 @@
+// Ficha pública de un equipo (la que abre el QR de la etiqueta): solo datos del equipo e historial de informes emitidos.
+// No incluye cliente, instalación, técnicos, hallazgos, fotos ni precios. Todo texto pasa por escapeHtml.
+import {escapeHtml as e,safeImage} from '../public/js/domain.js';
+const hex=(v,f)=>/^#[0-9a-fA-F]{6}$/.test(String(v||''))?v:f;
+const date=(iso)=>/^\d{4}-\d{2}-\d{2}$/.test(String(iso||''))?new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'}).format(new Date(iso+'T12:00:00Z')):'—';
+const short=(iso)=>/^\d{4}-\d{2}-\d{2}$/.test(String(iso||''))?new Intl.DateTimeFormat('es-CL',{timeZone:'UTC',day:'2-digit',month:'short',year:'numeric'}).format(new Date(iso+'T12:00:00Z')).replace('.',''):'—';
+const chips={'Conforme':['ok','Conforme'],'Con observaciones':['warn','Con observaciones'],'No conforme':['bad','No conforme'],'Inspección parcial':['mute','Inspección parcial']};
+export const waNumber=v=>{const d=String(v||'').replace(/\D/g,'');return d.length===9&&d.startsWith('9')?'56'+d:/^\d{10,15}$/.test(d)?d:'';};
+const webUrl=v=>{const t=String(v||'').trim();if(!t)return '';const u=/^https?:\/\//i.test(t)?t:'https://'+t;try{const p=new URL(u);return ['http:','https:'].includes(p.protocol)?p.href:'';}catch{return '';}};
+/** Reduce los datos crudos a lo que puede verse públicamente. */
+export function equipmentCard({equipment,company,reports,orders},today=new Date().toISOString().slice(0,10)){
+ const latest=new Map();
+ for(const r of reports){const key=r.folio||r.id;if(!latest.has(key)||(r.revision||0)>(latest.get(key).revision||0))latest.set(key,r);}
+ const services=[...latest.values()].filter(r=>/^\d{4}-\d{2}-\d{2}$/.test(r.serviceDate||'')).sort((a,b)=>b.serviceDate.localeCompare(a.serviceDate)).slice(0,30)
+  .map(r=>({date:r.serviceDate,type:String(r.maintenanceType||r.title||'Servicio técnico').slice(0,120),result:chips[r.result]?r.result:'',folio:String(r.folio||'').slice(0,60)}));
+ const open=(orders||[]).filter(o=>['Planificada','En curso'].includes(o.status)&&/^\d{4}-\d{2}-\d{2}$/.test(o.dueDate||'')).sort((a,b)=>a.dueDate.localeCompare(b.dueDate));
+ const next=open[0]?{date:open[0].dueDate,name:String(open[0].name||'Mantención programada').slice(0,120),overdue:open[0].dueDate<today}:null;
+ return {today,equipment:Object.fromEntries(['tag','name','type','brand','model','serial','location'].map(k=>[k,String(equipment[k]||'').slice(0,200)])),
+  company:{name:String(company.tradeName||company.name||'').slice(0,200),legal:String(company.name||'').slice(0,200),logo:safeImage(company.logo)&&String(company.logo).startsWith('data:')?company.logo:'',color:hex(company.color,'#123f54'),accent:hex(company.accent,'#129e85'),phone:String(company.phone||'').slice(0,40),email:String(company.email||'').slice(0,200),website:webUrl(company.website),address:[company.address,company.city].filter(Boolean).join(', ').slice(0,300)},
+  services,next,total:latest.size};
+}
+export function equipmentPageHtml(card,equipmentId=''){
+ const {equipment:q,company:c,services,next}=card,title=q.name||q.tag||'Equipo',last=services[0];
+ const spec=[['Marca',q.brand],['Modelo',q.model],['N.º de serie',q.serial],['Tipo',q.type],['Ubicación',q.location]].filter(([,v])=>v);
+ const wa=waNumber(c.phone),msg=`Hola, necesito atención para el equipo ${q.tag||title}${q.brand||q.model?` (${[q.brand,q.model].filter(Boolean).join(' ')}`+(q.serial?`, serie ${q.serial}`:'')+')':''}.`;
+ const actions=[wa?`<a class="btn primary" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" rel="noopener">Escribir por WhatsApp</a>`:'',c.phone?`<a class="btn" href="tel:+${waNumber(c.phone)||String(c.phone).replace(/[^\d]/g,'')}">Llamar</a>`:'',c.email?`<a class="btn" href="mailto:${e(c.email)}?subject=${encodeURIComponent('Servicio para '+(q.tag||title))}&body=${encodeURIComponent(msg)}">Enviar correo</a>`:''].join('');
+ const timeline=services.length?`<ol class="timeline">${services.map(s=>`<li><time>${e(short(s.date))}</time><div><b>${e(s.type)}</b><div class="meta">${s.result?`<span class="chip ${chips[s.result][0]}">${e(chips[s.result][1])}</span>`:''}${s.folio?`<span>Informe ${e(s.folio)}</span>`:''}</div></div></li>`).join('')}</ol>`:'<p class="empty">Aún no hay servicios registrados para este equipo. Cuando se emita el primer informe, aparecerá aquí.</p>';
+ return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="${e(c.color)}"><title>${e(title)} · ${e(c.name)}</title><style>
+:root{--p:${e(c.color)};--a:${e(c.accent)};--bg:#f1f5f7;--card:#fff;--ink:#1d3140;--mute:#5d7280;--line:#dbe4e9}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a21;--card:#17252e;--ink:#e6eef2;--mute:#9fb3bf;--line:#26394467}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+header{background:linear-gradient(135deg,var(--p),color-mix(in srgb,var(--p) 70%,#000));color:#fff;padding:22px 20px 84px}
+.brand{max-width:720px;margin:0 auto;display:flex;align-items:center;gap:14px}.logo{width:52px;height:52px;border-radius:12px;background:#fff;display:grid;place-items:center;overflow:hidden;flex:none}.logo img{max-width:100%;max-height:100%;object-fit:contain}.logo b{color:var(--p);font-size:22px}
+.brand small{display:block;opacity:.8;font-size:11px;letter-spacing:.12em;text-transform:uppercase}.brand strong{font-size:17px}
+main{max-width:720px;margin:-62px auto 40px;padding:0 16px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 8px 24px rgba(15,40,55,.08)}
+.tag{display:inline-block;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--a) 16%,transparent);color:var(--a);font-weight:700;font-size:13px;letter-spacing:.04em}
+h1{margin:8px 0 2px;font-size:25px;line-height:1.2}.sub{margin:0;color:var(--mute)}
+.spec{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px 18px;margin:18px 0 0}.spec div{border-top:1px solid var(--line);padding-top:8px}.spec dt{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}.spec dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}.tile:last-child{grid-column:1/-1}@media(min-width:600px){.tiles{grid-template-columns:repeat(3,1fr)}.tile:last-child{grid-column:auto}}.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}.tile small{display:block;color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.06em}.tile b{display:block;font-size:18px;margin-top:2px}.tile span{font-size:13px;color:var(--mute)}
+h2{margin:0 0 12px;font-size:18px}.timeline{list-style:none;margin:0;padding:0;position:relative}.timeline:before{content:"";position:absolute;left:5.6rem;top:6px;bottom:6px;width:2px;background:var(--line)}
+.timeline li{display:grid;grid-template-columns:5rem 1fr;gap:1.2rem;padding:10px 0;position:relative}.timeline li:before{content:"";position:absolute;left:5.6rem;margin-left:-4px;top:17px;width:10px;height:10px;border-radius:50%;background:var(--a);box-shadow:0 0 0 3px var(--card)}.timeline time{font-size:13px;color:var(--mute);text-align:right;padding-top:2px}.timeline li>div{padding-left:6px}
+.meta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--mute);margin-top:2px}.chip{padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}.chip.ok{background:#dff5ea;color:#14663f}.chip.warn{background:#fdf0d4;color:#8a5a00}.chip.bad{background:#fbe1df;color:#a3261c}.chip.mute{background:#e6ecef;color:#46606d}
+.empty{color:var(--mute);margin:0}.cta{display:grid;gap:12px}.cta p{margin:0;color:var(--mute)}.actions{display:flex;gap:10px;flex-wrap:wrap}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 18px;border-radius:12px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:700;background:var(--card)}.btn.primary{background:var(--a);border-color:var(--a);color:#fff}
+.warn-banner{background:#fdf0d4;color:#6f4900;border:1px solid #f0d28a;border-radius:12px;padding:10px 14px;font-size:14px}
+footer{max-width:720px;margin:0 auto 32px;padding:0 20px;color:var(--mute);font-size:12px;text-align:center}footer a{color:inherit}
+</style></head><body${/^[A-Za-z0-9_-]{1,100}$/.test(equipmentId)?` data-eq="${equipmentId}"`:''}><header><div class="brand"><div class="logo">${c.logo?`<img src="${e(c.logo)}" alt="">`:`<b>${e((c.name||'S').slice(0,1).toUpperCase())}</b>`}</div><div><small>Ficha técnica del equipo</small><strong>${e(c.name)}</strong></div></div></header><main>
+<section class="card">${q.tag?`<span class="tag">${e(q.tag)}</span>`:''}<h1>${e(title)}</h1><p class="sub">${e([q.type,q.brand,q.model].filter(Boolean).join(' · ')||'Equipo registrado')}</p>${spec.length?`<dl class="spec">${spec.map(([k,v])=>`<div><dt>${e(k)}</dt><dd>${e(v)}</dd></div>`).join('')}</dl>`:''}</section>
+${next?.overdue?`<div class="warn-banner">Mantención programada para el ${e(date(next.date))}: está pendiente.</div>`:''}
+<div class="tiles"><div class="tile"><small>Última mantención</small><b>${last?e(short(last.date)):'Sin registro'}</b><span>${last?e(last.type):'Aún no hay informes emitidos'}</span></div><div class="tile"><small>Próxima mantención</small><b>${next?e(short(next.date)):'Por definir'}</b><span>${next?e(next.name):'Consulta con tu proveedor'}</span></div><div class="tile"><small>Servicios registrados</small><b>${card.total}</b><span>Informes emitidos</span></div></div>
+<section class="card"><h2>Historial de servicios</h2>${timeline}</section>
+<section class="card cta"><h2>¿Necesitas servicio técnico?</h2><p>Indica el código <b>${e(q.tag||title)}</b> y te atendemos más rápido.</p><div class="actions">${actions||'<p>Contacta a tu proveedor de servicio técnico.</p>'}</div></section>
+</main><footer>${c.website?`<a href="${e(c.website)}" rel="noopener">${e(c.website.replace(/^https?:\/\//,'').replace(/\/$/,''))}</a><br>`:''}${c.address?e(c.address)+'<br>':''}Información tomada de los informes emitidos por ${e(c.name)}. Es referencial y no reemplaza el informe técnico.</footer><script type="module" src="/js/equipment-redirect.js"></script></body></html>`;
+}
+export const notFoundPage=(message)=>`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Ficha no disponible</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f1f5f7;color:#1d3140;font:16px/1.6 system-ui,Arial,sans-serif;padding:20px}div{max-width:420px;background:#fff;border:1px solid #dbe4e9;border-radius:16px;padding:28px;text-align:center}h1{font-size:20px;margin:0 0 8px}p{margin:0;color:#5d7280}</style></head><body><div><h1>Ficha no disponible</h1><p>${e(message)}</p></div></body></html>`;
