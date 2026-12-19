@@ -11,7 +11,7 @@ export const catalogFields={
  ...operationFields,
  customers:{name:'Razón social / nombre',taxId:'RUT / identificación fiscal',contact:'Contacto',email:'Correo',phone:'Teléfono / WhatsApp',address:'Dirección',notes:'Notas'},
  sites:{customerId:'Cliente',name:'Nombre de instalación',address:'Dirección',city:'Ciudad',contact:'Contacto en terreno',phone:'Teléfono',notes:'Notas de acceso'},
- equipment:{customerId:'Cliente',siteId:'Instalación',tag:'TAG / código de activo',name:'Nombre del equipo',type:'Tipo / sistema',brand:'Marca',model:'Modelo',serial:'Serie',location:'Ubicación específica',notes:'Notas técnicas'},
+ equipment:{customerId:'Cliente',siteId:'Instalación',tag:'TAG / código de activo',name:'Nombre del equipo',type:'Tipo / sistema',brand:'Marca',model:'Modelo',serial:'Serie',location:'Ubicación específica',parentId:'Forma parte de (equipo superior)',criticality:'Criticidad',hourmeter:'Horómetro actual (h)',hourmeterDate:'Fecha de la lectura',avgDailyHours:'Uso promedio (h/día)',hourInterval:'Mantenimiento cada (h)',notes:'Notas técnicas'},
  reportTemplates:{name:'Nombre de la plantilla',baseTemplate:'Plantilla base',title:'Título del informe',code:'Código documental',subtitle:'Subtítulo',objective:'Objetivo predeterminado',scope:'Alcance predeterminado',checklistText:'Verificaciones (una por línea)',measurementsText:'Mediciones (Parámetro | Unidad | Referencia, una por línea)'}
 };
 const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
@@ -36,7 +36,8 @@ export function normalizeCatalog(kind,input){
  out.name=out.name.trim();if(kind==='equipment')out.tag=out.tag.trim();
  if(!out.name.trim())throw new Error('Completa el nombre del registro.');
  if(typeof out.createdAt!=='string'||!Number.isFinite(Date.parse(out.createdAt)))throw new Error('Fecha de creación inválida.');
- for(const k of ['customerId','siteId'])if(k in out&&out[k]&&!validId(out[k]))throw new Error('Referencia inválida.');
+ for(const k of ['customerId','siteId','parentId'])if(k in out&&out[k]&&!validId(out[k]))throw new Error('Referencia inválida.');
+ if(kind==='equipment'){if(out.parentId===out.id)throw new Error('Un equipo no puede formar parte de sí mismo.');if(!['','A','B','C'].includes(out.criticality))throw new Error('Criticidad inválida.');for(const k of ['hourmeter','avgDailyHours','hourInterval'])if(out[k]!==''&&(!Number.isFinite(Number(String(out[k]).replace(',','.')))||Number(String(out[k]).replace(',','.'))<0||Number(String(out[k]).replace(',','.'))>1e7))throw new Error('Número inválido en el equipo: '+catalogFields.equipment[k]);if(out.hourmeterDate&&!/^\d{4}-\d{2}-\d{2}$/.test(out.hourmeterDate))throw new Error('Fecha de la lectura inválida.');}
  if(kind==='sites'&&!out.customerId)throw new Error('Selecciona el cliente de la instalación.');
  if(kind==='equipment'&&(!out.customerId||!out.siteId||!out.tag.trim()))throw new Error('El equipo necesita cliente, instalación y TAG.');
  if(kind==='reportTemplates'){

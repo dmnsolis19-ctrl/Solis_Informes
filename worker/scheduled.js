@@ -1,5 +1,6 @@
 // Tareas diarias: limpieza de enlaces caducados, respaldo de datos y resumen de pendientes por correo.
 import {evaluateAlerts, latestReports, isPlannerPlan} from '../public/js/operations.js';
+import {instrumentAlerts, lowParts, contractStatus} from '../public/js/insights.js';
 
 const DAY = 86400000;
 export const retention = {sharesAfterExpiryDays: 30, backupDays: 14};
@@ -72,13 +73,24 @@ export function buildDigest(user, data, today, nowMs) {
   // Los planes del planner (con ancla o estado) no son órdenes con fecha: sus visitas ya se listan solas. Los planes heredados (solo dueDate) siguen apareciendo.
   const orders = data.orders.filter(o => !isPlannerPlan(o) && allowedFor(user, o.companyId) && ['Planificada', 'En curso'].includes(o.status) && o.dueDate && o.dueDate <= weekAhead).sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const shares = data.shares.filter(s => s.created_by === user.id);
-  if (!alerts.length && !orders.length && !shares.length) return null;
+  const monday = new Date(today + 'T12:00:00Z').getUTCDay() === 1, mine = list => (list || []).filter(x => allowedFor(user, x.companyId));
+  // Los lunes se agrega el resumen semanal de gestión: calibraciones, repuestos y contratos.
+  const weekly = [];
+  if (monday) {
+    const calib = instrumentAlerts(mine(data.instruments), today), low = lowParts(mine(data.parts)), reports = mine(data.reports), visits = mine(data.orders).filter(o => o.planId),
+      contracts = mine(data.contracts).map(c => ({c, ...contractStatus(c, reports, visits, today)})).filter(x => ['Por vencer', 'Vencido'].includes(x.state));
+    if (calib.length) weekly.push(`Instrumentos con calibración por atender (${calib.length})\n` + more(calib, 10, x => `  • ${x.state}: ${x.inst.name}${x.inst.calibrationDue ? ' — ' + x.inst.calibrationDue : ''}`).join('\n'));
+    if (low.length) weekly.push(`Repuestos bajo el mínimo (${low.length})\n` + more(low, 10, p => `  • ${p.name} — quedan ${p.stock || 0} (mínimo ${p.minStock})`).join('\n'));
+    if (contracts.length) weekly.push(`Contratos por vencer o vencidos (${contracts.length})\n` + more(contracts, 10, x => `  • ${x.state}: ${x.c.name}${x.c.endDate ? ' — ' + x.c.endDate : ''}`).join('\n'));
+  }
+  if (!alerts.length && !orders.length && !shares.length && !weekly.length) return null;
   const sections = [];
   if (alerts.length) sections.push(`Alertas (${alerts.length})\n` + more(alerts, 15, a => `  • [${a.priority}] ${a.title} — ${a.detail}`).join('\n'));
   if (orders.length) sections.push(`Órdenes y mantenimientos (${orders.length})\n` + more(orders, 15, o => `  • ${o.dueDate < today ? 'VENCIDA ' : ''}${o.dueDate} · ${o.name || 'Sin nombre'}${o.owner ? ' · ' + o.owner : ''}`).join('\n'));
   if (shares.length) sections.push(`Enlaces compartidos que vencen en 3 días (${shares.length})\n` + more(shares, 10, s => `  • Informe ${s.report_id.slice(0, 8)} — vence el ${localDay(new Date(s.expires_at), data.timeZone)}`).join('\n'));
-  const total = alerts.length + orders.length + shares.length;
-  return {total, subject: `Resumen diario · ${total} ${total === 1 ? 'punto pendiente' : 'puntos pendientes'}`, text: `Hola,\n\nEste es tu resumen de pendientes al ${today}.\n\n${sections.join('\n\n')}\n\n${data.appUrl ? 'Abre la aplicación: ' + data.appUrl + '\n\n' : ''}Mensaje automático de ${data.appName}.`};
+  sections.push(...weekly);
+  const total = alerts.length + orders.length + shares.length + weekly.length;
+  return {total, subject: `${weekly.length ? 'Resumen semanal' : 'Resumen diario'} · ${total} ${total === 1 ? 'punto pendiente' : 'puntos pendientes'}`, text: `Hola,\n\nEste es tu resumen de pendientes al ${today}.\n\n${sections.join('\n\n')}\n\n${data.appUrl ? 'Abre la aplicación: ' + data.appUrl + '\n\n' : ''}Mensaje automático de ${data.appName}.`};
 }
 
 export async function sendDigests(env, now = new Date()) {
@@ -87,7 +99,7 @@ export async function sendDigests(env, now = new Date()) {
   let sent = 0;
   for (const {id: workspaceId} of (await env.DB.prepare('SELECT id FROM workspaces').all()).results) {
     const load = async kind => (await env.DB.prepare("SELECT data FROM entities WHERE workspace_id=? AND kind=? AND deleted=0 LIMIT 5000").bind(workspaceId, kind).all()).results.map(r => JSON.parse(r.data));
-    const data = {reports: await load('reports'), tasks: await load('tasks'), orders: await load('workOrders'), rules: (await load('alertRules')).filter(r => r.status === 'Activa'), timeZone, appUrl: env.APP_URL || '', appName: env.APP_NAME || 'SOLIS Field',
+    const data = {reports: await load('reports'), tasks: await load('tasks'), orders: await load('workOrders'), rules: (await load('alertRules')).filter(r => r.status === 'Activa'), parts: await load('parts'), instruments: await load('instruments'), contracts: await load('contracts'), timeZone, appUrl: env.APP_URL || '', appName: env.APP_NAME || 'SOLIS Field',
       shares: (await env.DB.prepare('SELECT created_by,report_id,expires_at FROM shares WHERE workspace_id=? AND revoked=0 AND expires_at>? AND expires_at<?').bind(workspaceId, now.getTime(), now.getTime() + 3 * DAY).all()).results};
     const users = (await env.DB.prepare("SELECT id,email,role,company_ids FROM users WHERE workspace_id=? AND active=1 AND role!='client'").bind(workspaceId).all()).results;
     for (const row of users) {

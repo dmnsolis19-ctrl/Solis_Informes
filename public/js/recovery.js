@@ -1,7 +1,7 @@
 import {entityKinds, normalizeCatalog, validateTemplateSnapshot} from './catalogs.js';
 import {normalizeReport, dataForSync, newCompany, safeImage} from './domain.js';
 
-export const entityLabels = {companies:'Empresas',customers:'Clientes',sites:'Instalaciones',equipment:'Equipos',reportTemplates:'Plantillas',reports:'Informes',tasks:'Acciones',workOrders:'Órdenes y planes',manuals:'Manuales',alertRules:'Reglas de alertas'};
+export const entityLabels = {companies:'Empresas',customers:'Clientes',sites:'Instalaciones',equipment:'Equipos',reportTemplates:'Plantillas',reports:'Informes',tasks:'Acciones',workOrders:'Órdenes y planes',manuals:'Manuales',alertRules:'Reglas de alertas',parts:'Repuestos',contracts:'Contratos',instruments:'Instrumentos'};
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 const listFields = ['photos','checklist','measurements','assets','actions','proposalItems','history','findings','customSections','attachments','sourceReferences'];
 
@@ -26,7 +26,7 @@ export function normalizeBackup(value, company) {
    } else if (kind === 'companies') {
     if (!validId(raw.id) || typeof raw.name !== 'string' || !raw.name.trim()) throw new Error('Empresa inválida.');
     row = {...newCompany(),...structuredClone(raw)};
-    for(const key of Object.keys(newCompany()))if(typeof row[key] !== 'string' || row[key].length > (key === 'logo' ? 1000000 : key === 'footer' ? 2000 : 500))throw new Error('Campo de empresa inválido: '+key);
+    for(const key of Object.keys(newCompany()))if(!(row[key] === undefined && key.startsWith('goal')) && (typeof row[key] !== 'string' || row[key].length > (key === 'logo' ? 1000000 : key === 'footer' ? 2000 : 500)))throw new Error('Campo de empresa inválido: '+key);
     if(row.logo&&!safeImage(row.logo))throw new Error('Logo de empresa inválido.');
    } else row = normalizeCatalog(kind, raw);
    if (!validId(row.id) || ids.has(row.id)) throw new Error(`Identificador inválido o duplicado: ${entityLabels[kind]}.`);
@@ -101,7 +101,7 @@ export function planImport(backup, current) {
 export function canSyncEntity(user,kind,row) {
  if (!user || user.role === 'client') return false;
  const companyId=kind === 'companies' ? row.id : row.companyId;
- return (user.role === 'admin' || user.companyIds?.includes('*') || user.companyIds?.includes(companyId)) && (!['companies','reportTemplates','manuals','alertRules'].includes(kind) || ['admin','supervisor'].includes(user.role));
+ return (user.role === 'admin' || user.companyIds?.includes('*') || user.companyIds?.includes(companyId)) && (!['companies','reportTemplates','manuals','alertRules','contracts','instruments'].includes(kind) || ['admin','supervisor'].includes(user.role));
 }
 
 export function pendingChanges(snapshot, user, issues = []) {
