@@ -1,3 +1,14 @@
+# 3.17.0 · Informe firmable de sistema híbrido · 19 de diciembre de 2026
+
+- Nueva plantilla **Puesta en marcha sistema híbrido (generador + paneles + baterías)** (folio `PH`, código `TEC-HIB-001`, grupo Electricidad). Precarga los equipos (3 × Victron MultiPlus-II 48/10000/140, Cerbo GX, 6 × Pylontech UP5000, generador con controlador PS0600, paneles), 24 mediciones en blanco con su unidad (Modo 1 solo generador, Modo 2 generador + paneles y parámetros del generador), el checklist de 10 puntos (Atención y No conforme exigen observación) y las 6 secciones de redacción (equipos, problema y solución, modos 1 y 2, lógica de arranque y parada por SOC, tiempo estimado de carga).
+- **Firmas del técnico responsable y del cliente / representante**: nombre, cargo o RUT, fecha y hora y trazo táctil, con los campos existentes `technicianSignature`, `clientSignature` y `clientSignedAt` (nuevos: `technicianRole` y `technicianSignedAt`, sin cambiar `schemaVersion`; los respaldos v4 anteriores se importan igual).
+- Las firmas se capturan con el informe **Aprobado** (flujo Borrador → En revisión → Aprobado → Emitido). Al emitir se exigen ambas y quedan selladas por la integridad. Cuando el cliente firma, el informe ya no admite cambios de firma ni vuelve a Borrador: solo se emite o se crea una nueva revisión (que parte sin firmas).
+- Worker: nueva ruta `POST /api/reports/:id/sign` (fecha y hora puestas por el servidor, auditoría y cola sin conexión). Una firma no se puede falsificar por sincronización. Requiere desplegar el Worker.
+- PDF/A4: bloque «Técnico responsable» y «Cliente / representante» con nombre, cargo, fecha, hora y folio, sin partirse entre páginas (comprobado con `node scripts/check-signature-print.mjs`).
+- Los respaldos aceptan solicitudes de firma pendientes.
+- Sin migración D1. Los gráficos del informe siguen siendo los de siempre (importación CSV e historial del equipo).
+- 312 pruebas automáticas superadas y 40 pruebas de navegador superadas.
+
 # 3.16.1 · Lectura robusta de fotografías · 5 de diciembre de 2026
 
 - Al agregar evidencias, un error de lectura mostraba «The source image could not be decoded.» y dejaba sin dibujar las fotos ya agregadas. Ahora cada foto se procesa por separado: las legibles se agregan, y para la que falla se muestra un mensaje en español según su formato real (HEIC/HEIF, AVIF, archivo vacío por no estar descargado, o genérico), por ejemplo «Se agregaron 1 de 2 fotografías. «IMG_0007.jpg» está en formato HEIC/HEIF…».
