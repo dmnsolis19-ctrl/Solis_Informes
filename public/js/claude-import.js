@@ -1,7 +1,7 @@
 // Informe armado con Claude sin costo: la aplicación entrega la estructura, Claude (en una conversación aparte) la llena
 // y la persona pega el resultado aquí. Se aceptan solo textos y campos conocidos; nada de firmas, estados ni identificadores.
 import {newReport,templates,uid} from './domain.js';
-export const importLimits={maxText:8000,maxShort:300,maxFindings:50,maxSections:20,maxCaptions:24,maxJson:400000};
+export const importLimits={maxText:8000,maxShort:300,maxFindings:50,maxSections:20,maxCaptions:60,maxJson:400000};
 const canon=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const clean=(v,max)=>typeof v==='string'||typeof v==='number'?String(v).replace(/\r/g,'').replace(/<[^>]*>/g,'').trim().slice(0,max):'';
 const conditions=['Conforme','Atención','No conforme','No aplica'],priorities=['Baja','Media','Alta','Crítica'],results=['No evaluado','Conforme','Con observaciones','No conforme','Inspección parcial'];
