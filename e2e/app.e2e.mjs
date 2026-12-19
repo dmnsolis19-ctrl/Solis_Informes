@@ -1617,3 +1617,52 @@ test('Armar con IA: genera un borrador y se revisa bloque por bloque; solo se in
     await context.close();
   } finally { own.stop(); }
 });
+
+test('ficha pública del equipo: se activa desde la etiqueta y se abre sin iniciar sesión, sin filtrar datos del cliente', async () => {
+  const own = await startServer();
+  try {
+    const {context, page} = await newPage();
+    await openApp(page, own.url);
+    await page.getByText('Sincronización').first().click();
+    await page.fill('#login-email', 'qr@e2e.test'); await page.fill('#login-password', 'e2e-password-12345');
+    await page.locator('summary', {hasText: 'Primer acceso'}).click();
+    await page.fill('#setup-token', SETUP_TOKEN);
+    await page.getByText('Conectar dispositivo').click();
+    await page.waitForSelector('text=Cerrar sesión');
+    await createCompany(page, 'Solis E2E SpA');
+    const id = await page.evaluate(async () => {
+      const db = await import('/js/store.js'), {newCatalog} = await import('/js/catalogs.js'), sync = await import('/js/sync.js');
+      const company = (await db.all('companies'))[0];
+      const customer = Object.assign(newCatalog('customers', company.id), {name: 'Cliente Reservado SA'}); await db.saveEntity('customers', customer);
+      const site = Object.assign(newCatalog('sites', company.id), {name: 'Planta Reservada', customerId: customer.id}); await db.saveEntity('sites', site);
+      const eq = Object.assign(newCatalog('equipment', company.id), {name: 'Generador QR', tag: 'GEN-QR', brand: 'Cummins', model: 'C100', serial: 'S-1', customerId: customer.id, siteId: site.id}); await db.saveEntity('equipment', eq);
+      await sync.synchronize(); return eq.id;
+    });
+    await page.goto(page.url().split('#')[0] + '#equipment=' + id);
+    await page.reload({waitUntil: 'networkidle'});
+    await page.locator('.modal').getByRole('button', {name: 'Etiqueta QR'}).click();
+    await page.locator('.public-card b', {hasText: 'Ficha pública desactivada'}).waitFor();
+    await page.getByRole('button', {name: 'Activar ficha pública'}).click();
+    await page.getByText('Ficha pública activa').waitFor();
+    const link = await page.locator('.public-card a').getAttribute('href');
+    assert.match(link, /\/e\/[A-Za-z0-9_-]{43}$/);
+    // Un visitante sin sesión (contexto nuevo, sin cookies ni service worker) abre la ficha.
+    const visitor = await browser.newContext({viewport: {width: 375, height: 800}}), vp = await visitor.newPage();
+    await vp.goto(link);
+    await vp.getByText('GEN-QR').first().waitFor();
+    const text = await vp.locator('body').innerText();
+    for (const t of ['Generador QR', 'Cummins', 'Solis E2E SpA', 'Historial de servicios', 'Aún no hay servicios registrados']) assert.ok(text.includes(t), 'falta ' + t);
+    assert.ok(!text.includes('Cliente Reservado'), 'no debe mostrar el cliente');
+    assert.equal(await vp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'sin desborde horizontal en 375 px');
+    await vp.screenshot({path: path.join(own.dir, 'ficha.png'), fullPage: true});
+    // Quien tiene sesión en la plataforma (el dueño) no ve la ficha pública: pasa directo al equipo dentro de la aplicación.
+    const staff = await context.newPage(); await staff.goto(link);
+    await staff.waitForURL(u => u.hash === '#equipment=' + id, {timeout: 15000});
+    await staff.close();
+    // Desactivar la ficha la deja fuera de servicio de inmediato.
+    await page.getByRole('button', {name: 'Desactivar'}).click();
+    await page.locator('.public-card b', {hasText: 'Ficha pública desactivada'}).waitFor();
+    await vp.reload(); await vp.getByText('Esta ficha ya no está disponible').waitFor();
+    await visitor.close(); await context.close();
+  } finally { own.stop(); }
+});
