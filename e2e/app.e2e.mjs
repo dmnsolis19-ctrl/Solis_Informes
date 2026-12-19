@@ -1548,8 +1548,15 @@ test('presentar gráficos: toca para ver el valor, arrastra para acercar y resta
   await page.fill('#bars-title', 'Potencia por modo');
   await page.getByRole('button', {name: 'Agregar gráfico'}).click();
   await page.locator('#toast.visible', {hasText: 'Gráfico agregado'}).waitFor();
+  // evento marcado sobre el gráfico de línea
+  await page.locator('[data-action="chart-event-add"]').first().click();
+  await page.fill('#event-label', 'Arranque del generador');
+  await page.getByRole('button', {name: 'Agregar evento'}).click();
+  await page.locator('#toast.visible', {hasText: 'Evento agregado'}).waitFor();
+  assert.match(await page.locator('.chart-events-edit').first().innerText(), /Arranque del generador/);
   // presentación interactiva
   await page.getByRole('button', {name: 'Presentar gráficos al cliente'}).click();
+  assert.match(await page.locator('.chart-present figure').first().innerText(), /Arranque del generador/);
   const svg = page.locator('.chart-present .chart-live svg').first();
   await svg.waitFor();
   assert.equal(await page.locator('.chart-present figure.doc-chart').count(), 2);

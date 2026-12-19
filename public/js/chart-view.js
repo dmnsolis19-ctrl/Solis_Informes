@@ -4,7 +4,7 @@ import {chartSvg, chartMargins, chartWindow, chartSummary, formatDateTime} from 
 const W = 720, H = 260;
 const fmt = new Intl.NumberFormat('es-CL', {maximumFractionDigits: 2});
 function parse(figure) {
-  try { const d = JSON.parse(figure.dataset.chart); if (!Array.isArray(d.points) || d.points.length < 2) return null; return {title: String(d.title || ''), unit: String(d.unit || ''), tz: String(d.tz || 'UTC'), points: d.points.map(([t, v]) => ({t, v}))}; } catch { return null; }
+  try { const d = JSON.parse(figure.dataset.chart); if (!Array.isArray(d.points) || d.points.length < 2) return null; return {title: String(d.title || ''), unit: String(d.unit || ''), tz: String(d.tz || 'UTC'), points: d.points.map(([t, v]) => ({t, v})), events: Array.isArray(d.events) ? d.events.filter(ev => Number.isFinite(ev?.t) && typeof ev.label === 'string').map(ev => ({t: ev.t, label: ev.label.slice(0, 60)})) : []}; } catch { return null; }
 }
 export function enhanceChart(figure) {
   if (figure.dataset.live) return;

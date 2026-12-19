@@ -29,3 +29,19 @@ test('el enlace compartido con gráficos carga el visor dinámico con una polít
  const plain=reportFixture().r;plain.folio='IG-2026-002-TEST';await push(env,cookie,plain);plain.status='Emitido';await push(env,cookie,plain,1);const share2=await call(env,'/api/shares',{reportId:plain.id,expiresDays:7},cookie);const open2=await call(env,new URL(share2.value.url).pathname);assert.doesNotMatch(open2.value,/chart-view/);assert.doesNotMatch(open2.response.headers.get('Content-Security-Policy'),/script-src/);
  env.DB.close();
 });
+
+test('eventos del gráfico: se validan, se limpian, se dibujan y viajan al visor dinámico',()=>{
+ const base=line(),ev=(n,label='Evento')=>({t:t0+n*600000,label});
+ const [c]=normalizeCharts([{...base,events:[ev(5,'Parada'),ev(2,'Arranque <b>generador</b>')]}]);
+ assert.deepEqual(c.events.map(x=>x.label),['Arranque generador','Parada']);assert.ok(c.events[0].t<c.events[1].t);
+ assert.equal(normalizeCharts([base])[0].events,undefined);
+ const svg=chartSvg(c);assert.match(svg,/Arranque generador/);assert.match(svg,/stroke-dasharray="4 3"/);
+ const html=chartFigure(c,0);assert.match(html,/doc-chart-events/);assert.match(html,/Parada/);
+ const data=JSON.parse(/data-chart="([^"]+)"/.exec(html)[1].replaceAll('&quot;','"').replaceAll('&amp;','&'));assert.equal(data.events.length,2);
+ // fuera del zoom no se dibuja
+ assert.doesNotMatch(chartSvg(c,{from:t0+6*600000,to:t0+11*600000}),/Arranque generador/);
+ assert.throws(()=>normalizeCharts([{...base,events:[ev(-1)]}]),/dentro del período/);assert.throws(()=>normalizeCharts([{...base,events:[ev(99)]}]),/dentro del período/);
+ assert.throws(()=>normalizeCharts([{...base,events:[{t:t0,label:''}]}]),/entre 1 y 60/);assert.throws(()=>normalizeCharts([{...base,events:[{t:t0,label:'x'.repeat(61)}]}]),/entre 1 y 60/);
+ assert.throws(()=>normalizeCharts([{...base,events:Array.from({length:21},()=>ev(1))}]),/Máximo 20/);assert.throws(()=>normalizeCharts([{...base,events:[{t:'x',label:'a'}]}]),/inválido/);
+ assert.throws(()=>normalizeCharts([{...base,events:'no'}]),/Máximo|inválido/);
+});

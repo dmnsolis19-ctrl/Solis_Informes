@@ -1,3 +1,10 @@
+# 3.19.0 · Eventos en los gráficos · 19 de diciembre de 2026
+
+- **Marcar eventos sobre un gráfico de línea** («Marcar evento» en cada gráfico, en Mediciones): fecha y hora en la zona del gráfico y un texto de hasta 60 caracteres, por ejemplo «Arranque del generador», «Parada diurna» o «Cambio de filtro». Hasta 20 por gráfico, dentro del período graficado.
+- Se ven como líneas verticales con su texto en pantalla, en el visor dinámico (siguen al zoom), en el enlace del cliente y en el PDF, que además los lista con su hora debajo del gráfico.
+- Sirve para cualquier plantilla. Sin migración D1; el Worker valida los eventos igual que el resto del gráfico, así que hay que desplegar.
+- 327 pruebas automáticas superadas y 43 pruebas de navegador superadas.
+
 # 3.18.0 · Informes armados con IA o con Claude, gráficos dinámicos y entrega inmediata · 19 de diciembre de 2026
 
 - **Armar con IA** (botón en el editor, solo en Borrador): escribes el contexto y la IA propone objetivo, alcance, actividades, diagnóstico, conclusiones, recomendaciones, las secciones de la plantilla y la descripción de cada foto (se analizan hasta 8 fotos, reducidas antes de enviarlas). Se revisa **bloque por bloque**: usar, agregar al final, reemplazar u omitir; nada se incorpora sin confirmación y cada bloque queda en el historial. Usa solo la IA de Cloudflare (Workers AI); no hay proveedores de pago. Límite diario configurable (`AI_DRAFT_DAILY_LIMIT`, 10 por defecto) y análisis de fotos desactivable (`AI_VISION=off`).
