@@ -42,3 +42,9 @@ test('acepta el objeto sin envoltorio, o con texto alrededor, y rechaza lo que n
  assert.throws(()=>importClaudeReport('{"a":"'+'x'.repeat(importLimits.maxJson)+'"}',{templateKey:'general',company}),/demasiado largo/);
  const long=importClaudeReport(JSON.stringify({objective:'y'.repeat(50000),customerEmail:'a'.repeat(900)}),{templateKey:'general',company}).report;assert.equal(long.objective.length,importLimits.maxText);assert.equal(long.customerEmail.length,importLimits.maxShort);
 });
+
+test('el límite de descripciones de foto admite informes con muchas evidencias',()=>{
+ const caps=Array.from({length:29},(_,i)=>'Foto '+(i+1)),r=importClaudeReport(JSON.stringify({informe:{objective:'Mantenimiento',photoCaptions:caps}}),{templateKey:'general',company:{...newCompany()}});
+ assert.equal(r.captions.length,29);assert.equal(r.captions[28],'Foto 29');
+ assert.equal(importClaudeReport(JSON.stringify({informe:{objective:'x',photoCaptions:Array.from({length:80},(_,i)=>'F'+i)}}),{templateKey:'general',company:newCompany()}).captions.length,60);
+});

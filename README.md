@@ -1,10 +1,14 @@
-# SOLIS Field Pro 3.20.0
+# SOLIS Field Pro 3.20.1
 
 Plataforma para informes técnicos, diagnósticos, evaluaciones de terreno, propuestas y seguimiento de intervenciones. Conserva el trabajo local y sincroniza con Cloudflare al recuperar conexión, con la aplicación abierta.
 
-**Si ya está publicada, empieza por [ACTUALIZAR_v3.20.0.md](ACTUALIZAR_v3.20.0.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
+**Si ya está publicada, empieza por [ACTUALIZAR_v3.20.1.md](ACTUALIZAR_v3.20.1.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
 
 Para una instalación nueva, copia `wrangler.example.jsonc` como `wrangler.jsonc` y sigue [docs/GITHUB_CLOUDFLARE.md](docs/GITHUB_CLOUDFLARE.md).
+
+## Novedades 3.20.1
+
+- **Informes con Claude:** ahora admite hasta 60 descripciones de foto (antes 24), para informes con muchas evidencias.
 
 ## Novedades 3.20.0
 

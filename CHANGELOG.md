@@ -1,3 +1,8 @@
+# 3.20.1 · Más fotos en «Armar con Claude» · 19 de diciembre de 2026
+
+- «Armar con Claude» acepta hasta 60 descripciones de foto por informe (antes 24). Solo cambia el cliente; no hay migración ni cambio en el Worker.
+- 334 pruebas automáticas superadas y 44 pruebas de navegador superadas.
+
 # 3.20.0 · Ficha pública del equipo por QR · 19 de diciembre de 2026
 
 - **Ficha pública sin iniciar sesión** en `/e/<código>`: la abre quien escanee el QR de la etiqueta. Muestra la marca de la empresa (logo, colores, teléfono, correo, sitio web y dirección tomados de «Empresas y marca»), los datos del equipo, última y próxima mantención (con aviso si está vencida), cantidad de servicios, línea de tiempo de los informes **emitidos** (solo la última revisión de cada folio, con su resultado) y botones de WhatsApp (con mensaje prellenado con TAG, marca, modelo y serie), llamada y correo. Móvil primero, modo oscuro automático, sin scripts.
