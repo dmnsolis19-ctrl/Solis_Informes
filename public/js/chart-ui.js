@@ -1,10 +1,19 @@
 // Interfaz del editor para gráficos: tendencias del historial del equipo e importación de datos CSV.
 import {escapeHtml as e, uid} from './domain.js';
 import {measurementSeries, latestReports} from './operations.js';
-import {parseCsv, detectColumns, buildChartsFromCsv, guessUnit, importLimits} from './energy-import.js';
-import {chartLimits, normalizeCharts, renderCharts} from './charts.js';
+import {parseCsv, detectColumns, buildChartsFromCsv, guessUnit, importLimits, zonedToEpoch} from './energy-import.js';
+import {chartLimits, normalizeCharts, renderCharts, formatDateTime} from './charts.js';
 import {enhanceCharts} from './chart-view.js';
 
+/** Epoch → valor de <input type=datetime-local> en la zona horaria del gráfico. */
+export function toLocalInput(t, tz) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'}).formatToParts(new Date(t)).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+export function fromLocalInput(value, tz) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value || '');
+  return m ? zonedToEpoch(+m[1], +m[2], +m[3], +m[4], +m[5], 0, tz) : NaN;
+}
 const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
 let pendingCsv = null;
 
@@ -14,7 +23,7 @@ export function chartsPanel(r) {
   const editable = r.status === 'Borrador', charts = r.charts || [];
   const buttons = editable ? `<div class="button-row"><button class="btn secondary small" data-action="chart-history">Tendencia del equipo</button><button class="btn secondary small" data-action="chart-import">Importar datos (CSV)</button><button class="btn secondary small" data-action="chart-bars">Comparar mediciones</button></div>` : '';
   const present = charts.length ? '<div class="button-row"><button class="btn primary small" data-action="chart-present">Presentar gráficos al cliente</button></div>' : '';
-  const list = charts.map((c, i) => `<div class="repeat-card"><div class="repeat-heading"><b>Gráfico ${i + 1}</b>${editable ? `<button class="icon-btn remove" data-action="chart-remove" data-index="${i}" aria-label="Quitar gráfico">×</button>` : ''}</div><div class="form-grid"><label class="field wide"><span>Título</span><input data-field="charts.${i}.title" value="${e(c.title)}" maxlength="200" ${editable ? '' : 'disabled'}></label><label class="field wide"><span>Nota (opcional)</span><input data-field="charts.${i}.note" value="${e(c.note || '')}" maxlength="500" ${editable ? '' : 'disabled'}></label></div><p class="muted">${e(originLabel[c.source] || '')} · ${c.kind === 'bars' ? c.bars.length + ' barras' : c.points.length + ' puntos'}${c.unit ? ' · ' + e(c.unit) : ''}</p></div>`).join('');
+  const list = charts.map((c, i) => `<div class="repeat-card"><div class="repeat-heading"><b>Gráfico ${i + 1}</b>${editable ? `<button class="icon-btn remove" data-action="chart-remove" data-index="${i}" aria-label="Quitar gráfico">×</button>` : ''}</div><div class="form-grid"><label class="field wide"><span>Título</span><input data-field="charts.${i}.title" value="${e(c.title)}" maxlength="200" ${editable ? '' : 'disabled'}></label><label class="field wide"><span>Nota (opcional)</span><input data-field="charts.${i}.note" value="${e(c.note || '')}" maxlength="500" ${editable ? '' : 'disabled'}></label></div><p class="muted">${e(originLabel[c.source] || '')} · ${c.kind === 'bars' ? c.bars.length + ' barras' : c.points.length + ' puntos'}${c.unit ? ' · ' + e(c.unit) : ''}</p>${c.kind === 'bars' ? '' : `<ul class="chart-events-edit">${(c.events || []).map((ev, k) => `<li><span><b>${e(formatDateTime(ev.t, c.tz))}</b> · ${e(ev.label)}</span>${editable ? `<button class="icon-btn remove" data-action="chart-event-remove" data-index="${i}" data-event="${k}" aria-label="Quitar evento">×</button>` : ''}</li>`).join('')}</ul>${editable ? `<button class="btn secondary small" data-action="chart-event-add" data-index="${i}">Marcar evento</button>` : ''}`}</div>`).join('');
   return `<div class="subheading"><h3>Gráficos y tendencias</h3>${buttons}</div>${present}<p class="muted">Los gráficos se guardan con el informe y aparecen en «Mediciones y pruebas» del documento. Importa un CSV de tu registrador o compara lecturas del mismo equipo en visitas anteriores.</p>${list || '<p class="muted">Aún no hay gráficos en este informe.</p>'}`;
 }
 
@@ -93,6 +102,26 @@ export async function handleChartAction(button, ctx) {
     const [unit] = units, chart = {id: uid(), kind: 'bars', title: document.querySelector('#bars-title').value.trim() || 'Comparación de mediciones', unit, source: 'manual', note: '', tz: 'UTC', bars: picked.map(m => ({label: m.label, v: Number(String(m.value).replace(',', '.'))}))};
     report.charts = normalizeCharts([...report.charts, chart]);
     ctx.markDirty(); await ctx.persist(); ctx.closeModal(); ctx.render(); ctx.toast('Gráfico agregado.'); return true;
+  }
+  if (a === 'chart-event-remove') {
+    const c = report.charts[Number(button.dataset.index)];
+    if (!c?.events) return true;
+    c.events.splice(Number(button.dataset.event), 1); if (!c.events.length) delete c.events;
+    ctx.markDirty(); await ctx.persist(); ctx.render(); return true;
+  }
+  if (a === 'chart-event-add') {
+    const index = Number(button.dataset.index), c = report.charts[index];
+    if (!c || c.kind === 'bars') throw new Error('Los eventos se marcan en gráficos de línea.');
+    if ((c.events || []).length >= chartLimits.maxEvents) throw new Error(`Máximo ${chartLimits.maxEvents} eventos por gráfico.`);
+    ctx.modal('Marcar evento en el gráfico', `<p class="muted">El evento aparece como una línea vertical con su texto, por ejemplo «Arranque del generador» o «Cambio de filtro». Hora en la zona ${e(c.tz)}.</p><div class="form-grid"><label class="field"><span>Fecha y hora</span><input id="event-time" type="datetime-local" min="${toLocalInput(c.points[0].t, c.tz)}" max="${toLocalInput(c.points.at(-1).t, c.tz)}" value="${toLocalInput(c.points[0].t, c.tz)}"></label><label class="field"><span>Texto del evento</span><input id="event-label" maxlength="${chartLimits.maxEventLabel}" placeholder="Arranque del generador"></label></div><div class="modal-actions"><button class="btn secondary" data-action="close-modal">Cancelar</button><button class="btn primary" data-action="chart-event-save" data-index="${index}">Agregar evento</button></div>`);
+    return true;
+  }
+  if (a === 'chart-event-save') {
+    const c = report.charts[Number(button.dataset.index)], t = fromLocalInput(document.querySelector('#event-time').value, c.tz), label = document.querySelector('#event-label').value.trim();
+    if (!Number.isFinite(t)) throw new Error('Indica la fecha y hora del evento.');
+    if (!label) throw new Error('Escribe el texto del evento.');
+    report.charts = normalizeCharts(report.charts.map((x, k) => k === Number(button.dataset.index) ? {...x, events: [...(x.events || []), {t, label}]} : x));
+    ctx.markDirty(); await ctx.persist(); ctx.closeModal(); ctx.render(); ctx.toast('Evento agregado al gráfico.'); return true;
   }
   if (a === 'chart-remove') { report.charts.splice(Number(button.dataset.index), 1); ctx.markDirty(); await ctx.persist(); ctx.render(); return true; }
 

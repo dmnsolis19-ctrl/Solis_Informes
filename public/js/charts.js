@@ -2,7 +2,7 @@
 // Cada gráfico guarda sus puntos dentro del informe; así el documento emitido no cambia aunque cambien otros informes.
 import {escapeHtml as e} from './domain.js';
 
-export const chartLimits = {maxCharts: 12, maxPoints: 400, minTime: 946684800000, maxTime: 4102444800000};
+export const chartLimits = {maxCharts: 12, maxPoints: 400, maxEvents: 20, maxEventLabel: 60, minTime: 946684800000, maxTime: 4102444800000};
 export const chartSources = ['history', 'energy', 'manual'];
 const idPattern = /^[A-Za-z0-9_-]{1,100}$/;
 const finite = n => typeof n === 'number' && Number.isFinite(n);
@@ -41,6 +41,20 @@ export function chartSummary(points) {
   return {min, max, avg: sum / points.length, first: points[0].v, last: points.at(-1).v, count: points.length, from: points[0].t, to: points.at(-1).t};
 }
 
+/** Eventos marcados sobre un gráfico de línea («arranque del generador», «cambio de filtro»). Deben caer dentro del período graficado. */
+export function normalizeEvents(list, points) {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list) || list.length > chartLimits.maxEvents) throw new Error(`Máximo ${chartLimits.maxEvents} eventos por gráfico.`);
+  const lo = points[0].t, hi = points.at(-1).t;
+  return list.map(ev => {
+    if (!ev || !Number.isInteger(ev.t) || typeof ev.label !== 'string') throw new Error('Evento de gráfico inválido.');
+    const label = ev.label.replace(/<[^>]*>/g, '').trim();
+    if (!label || label.length > chartLimits.maxEventLabel) throw new Error(`El texto del evento debe tener entre 1 y ${chartLimits.maxEventLabel} caracteres.`);
+    if (ev.t < lo || ev.t > hi) throw new Error('El evento debe quedar dentro del período del gráfico.');
+    return {t: ev.t, label};
+  }).sort((a, b) => a.t - b.t);
+}
+
 /** Valida y limpia la lista de gráficos. Lanza Error con un mensaje para el usuario. */
 export function normalizeCharts(list) {
   if (list === undefined || list === null) return [];
@@ -66,7 +80,8 @@ export function normalizeCharts(list) {
       if (!p || !Number.isInteger(p.t) || p.t < chartLimits.minTime || p.t > chartLimits.maxTime || !finite(p.v) || Math.abs(p.v) > 1e15) throw new Error('Punto de gráfico inválido.');
       return {t: p.t, v: p.v};
     }).sort((x, y) => x.t - y.t);
-    return {id: raw.id, title, unit: text(raw.unit ?? '', 30).trim(), source, note: text(raw.note ?? '', 500), tz, points};
+    const events = normalizeEvents(raw.events, points);
+    return {id: raw.id, title, unit: text(raw.unit ?? '', 30).trim(), source, note: text(raw.note ?? '', 500), tz, points, ...(events.length ? {events} : {})};
   });
 }
 
@@ -112,8 +127,9 @@ export function chartSvg(chart, {width = 720, height = 260, from, to} = {}) {
   const xLabels = xs.map((t, i) => `<line x1="${r1(x(t))}" x2="${r1(x(t))}" y1="${m.t + h}" y2="${m.t + h + 4}" stroke="#6b7c86"/><text x="${r1(x(t))}" y="${m.t + h + 17}" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}" font-size="10" fill="#41555f">${e(formatTime(t, chart.tz, span))}</text>`).join('');
   const line = pts.map(p => `${r1(x(p.t))},${r1(y(p.v))}`).join(' ');
   const marks = pts.length <= 40 ? pts.map(p => `<circle cx="${r1(x(p.t))}" cy="${r1(y(p.v))}" r="3" fill="var(--doc-primary,#123f54)"/>`).join('') : '';
+  const evs = (chart.events || []).filter(ev => ev.t >= t0 && ev.t <= t1).map((ev, i) => { const xx = r1(x(ev.t)), row = i % 2, anchor = xx > m.l + w - 90 ? 'end' : 'start', tx = anchor === 'end' ? xx - 3 : xx + 3; return `<line x1="${xx}" x2="${xx}" y1="${m.t}" y2="${m.t + h}" stroke="#d9822b" stroke-width="1.4" stroke-dasharray="4 3"/><text x="${tx}" y="${m.t + 11 + row * 12}" text-anchor="${anchor}" font-size="10" font-weight="bold" fill="#9a5410" stroke="#fff" stroke-width="3" paint-order="stroke">${e(ev.label)}</text>`; }).join('');
   const unit = chart.unit ? `<text x="${m.l}" y="9" font-size="10" fill="#41555f">${e(chart.unit)}</text>` : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${e('Gráfico: ' + chart.title)}" font-family="Arial,Helvetica,sans-serif"><title>${e(chart.title)}</title><rect width="${width}" height="${height}" fill="#fff"/>${grid}<line x1="${m.l}" x2="${m.l}" y1="${m.t}" y2="${m.t + h}" stroke="#6b7c86"/><line x1="${m.l}" x2="${m.l + w}" y1="${m.t + h}" y2="${m.t + h}" stroke="#6b7c86"/>${unit}${xLabels}<polyline points="${line}" fill="none" stroke="var(--doc-primary,#123f54)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>${marks}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${e('Gráfico: ' + chart.title)}" font-family="Arial,Helvetica,sans-serif"><title>${e(chart.title)}</title><rect width="${width}" height="${height}" fill="#fff"/>${grid}<line x1="${m.l}" x2="${m.l}" y1="${m.t}" y2="${m.t + h}" stroke="#6b7c86"/><line x1="${m.l}" x2="${m.l + w}" y1="${m.t + h}" y2="${m.t + h}" stroke="#6b7c86"/>${unit}${xLabels}<polyline points="${line}" fill="none" stroke="var(--doc-primary,#123f54)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>${marks}${evs}</svg>`;
 }
 
 
@@ -130,6 +146,6 @@ export function chartFigure(chart, index) {
   if (chart.kind === 'bars') return `<figure class="doc-chart"><figcaption><b>Gráfico ${index + 1}. </b>${e(chart.title)}${chart.unit ? ` <span>(${e(chart.unit)})</span>` : ''}</figcaption>${barsSvg(chart)}${chart.note ? `<p class="doc-chart-note">${e(chart.note)}</p>` : ''}</figure>`;
   const s = chartSummary(chart.points), unit = chart.unit ? ' ' + chart.unit : '';
   const origin = {history: 'Historial del equipo', energy: 'Datos importados', manual: 'Registro manual'}[chart.source];
-  return `<figure class="doc-chart" data-chart="${e(JSON.stringify({title: chart.title, unit: chart.unit, tz: chart.tz, points: chart.points.map(p => [p.t, p.v])}))}"><figcaption><b>Gráfico ${index + 1}. </b>${e(chart.title)}${chart.unit ? ` <span>(${e(chart.unit)})</span>` : ''}</figcaption>${chartSvg(chart)}<table class="doc-chart-stats"><thead><tr><th>Mínimo</th><th>Máximo</th><th>Promedio</th><th>Primero</th><th>Último</th><th>Muestras</th></tr></thead><tbody><tr><td>${e(number(s.min) + unit)}</td><td>${e(number(s.max) + unit)}</td><td>${e(number(s.avg) + unit)}</td><td>${e(number(s.first) + unit)}</td><td>${e(number(s.last) + unit)}</td><td>${s.count}</td></tr></tbody></table><p class="doc-note">${e(origin)} · ${e(formatDateTime(s.from, chart.tz))} a ${e(formatDateTime(s.to, chart.tz))} (${e(chart.tz)})${chart.note ? ' · ' + e(chart.note) : ''}</p></figure>`;
+  return `<figure class="doc-chart" data-chart="${e(JSON.stringify({title: chart.title, unit: chart.unit, tz: chart.tz, points: chart.points.map(p => [p.t, p.v]), events: (chart.events || []).map(ev => ({t: ev.t, label: ev.label}))}))}"><figcaption><b>Gráfico ${index + 1}. </b>${e(chart.title)}${chart.unit ? ` <span>(${e(chart.unit)})</span>` : ''}</figcaption>${chartSvg(chart)}<table class="doc-chart-stats"><thead><tr><th>Mínimo</th><th>Máximo</th><th>Promedio</th><th>Primero</th><th>Último</th><th>Muestras</th></tr></thead><tbody><tr><td>${e(number(s.min) + unit)}</td><td>${e(number(s.max) + unit)}</td><td>${e(number(s.avg) + unit)}</td><td>${e(number(s.first) + unit)}</td><td>${e(number(s.last) + unit)}</td><td>${s.count}</td></tr></tbody></table>${chart.events?.length ? `<ol class="doc-chart-events">${chart.events.map(ev => `<li><b>${e(formatDateTime(ev.t, chart.tz))}</b> · ${e(ev.label)}</li>`).join('')}</ol>` : ''}<p class="doc-note">${e(origin)} · ${e(formatDateTime(s.from, chart.tz))} a ${e(formatDateTime(s.to, chart.tz))} (${e(chart.tz)})${chart.note ? ' · ' + e(chart.note) : ''}</p></figure>`;
 }
 export const renderCharts = list => list?.length ? `<div class="doc-charts">${list.map(chartFigure).join('')}</div>` : '';
