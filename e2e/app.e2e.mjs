@@ -316,6 +316,33 @@ test('una visita hecha a tiempo se cierra sola y conserva el calendario', async 
   await context.close();
 });
 
+test('«Ya se hizo»: una visita vencida se cierra con la fecha real y el plan cuenta desde ahí', async () => {
+  const {context, page} = await newPage();
+  await openApp(page);
+  await createCompany(page);
+  await plannerFixture(page);
+  const ids = await page.evaluate(async () => {
+    const db = await import('/js/store.js'), {addDays} = await import('/js/planner.js'), {localDate} = await import('/js/domain.js');
+    const today = localDate(), v = (await db.all('workOrders')).filter(r => r.planId).sort((a, b) => a.dueDate < b.dueDate ? -1 : 1)[0];
+    await db.saveEntity('workOrders', {...v, dueDate: addDays(today, -3), manualEdit: '1', name: 'Visita olvidada'});
+    return {id: v.id, planId: v.planId, done: addDays(today, -2), today};
+  });
+  await gotoPlanner(page);
+  const card = page.locator('[data-planner-visit]', {hasText: 'Visita olvidada'});
+  await card.waitFor();
+  await card.getByRole('button', {name: 'Ya se hizo'}).click();
+  const dlg = page.getByRole('dialog', {name: 'Marcar visita como realizada'});
+  await dlg.locator('input[name=date]').fill(ids.done);
+  await dlg.getByRole('button', {name: 'Marcar como realizada'}).click();
+  await dlg.waitFor({state: 'detached'});
+  const r = await page.evaluate(async ([id, planId]) => { const db = await import('/js/store.js'); const v = await db.get('workOrders', id), p = await db.get('workOrders', planId); return {status: v.status, notes: v.notes, anchor: p.anchorDate}; }, [ids.id, ids.planId]);
+  assert.equal(r.status, 'Completada'); assert.match(r.notes, new RegExp('Realizada el ' + ids.done)); assert.equal(r.anchor, ids.done);
+  await page.locator('[data-planner-visit]', {hasText: 'Visita olvidada'}).first().waitFor({state: 'detached'}).catch(() => {});
+  assert.equal(await page.locator('[data-planner-visit]', {hasText: 'Visita olvidada'}).locator('text=Planificada').count(), 0);
+  assert.deepEqual(page.errors, []);
+  await context.close();
+});
+
 test('doble clic en Iniciar visita crea un solo informe', async () => {
   const {context, page} = await newPage();
   await openApp(page);

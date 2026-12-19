@@ -25,6 +25,16 @@ export function regeneratePlan(plan,visits,today,equipmentIds,fromDate=today){co
 export function cancelFutureVisits(plan,visits,today){return visits.filter(v=>v.planId===plan.id&&cancellable(v,today)).map(v=>({...v,status:'Cancelada',closedReason:PLAN_CLOSED}));}
 export function closeVisit(plan,visits,visit,doneDate,mode,today,actor,equipmentIds){if(!['keep','shift'].includes(mode))throw new Error('Modo de cierre inválido.');const done={...visit,status:'Completada',notes:[visit.notes,'Realizada el '+doneDate+'.'].filter(Boolean).join('\n')},rest=visits.map(v=>v.id===visit.id?done:v);if(mode==='keep')return {plan,visit:done,cancel:[],create:ensureOccurrences(plan,rest,today,equipmentIds)};let hist=[];try{const h=JSON.parse(plan.anchorHistory||'[]');if(Array.isArray(h))hist=h;}catch{}hist.push({from:visit.dueDate,to:doneDate,by:actor,at:new Date().toISOString(),visitId:visit.id});const next={...plan,anchorDate:doneDate,anchorHistory:JSON.stringify(hist.slice(-MAX_HISTORY))},r=regeneratePlan(next,rest,today,equipmentIds,doneDate);return {plan:next,visit:done,cancel:r.cancel,create:r.create.filter(v=>v.dueDate>doneDate)};}
 export const visitsToClose=(visits,reports)=>{const ok=new Set(reports.filter(r=>r.status==='Emitido').map(r=>r.id));return visits.filter(v=>v.status==='En curso'&&v.reportId&&ok.has(v.reportId));};
+// Fecha en que se hizo una visita cerrada a mano (sin informe): closeVisit la deja en las notas como «Realizada el AAAA-MM-DD.».
+export const notesDoneDate=(visit,today)=>{const m=/Realizada el (\d{4}-\d{2}-\d{2})\./.exec(visit.notes||'');return m&&validIso(m[1])&&m[1]<=today?m[1]:'';};
+// Cierra a mano una visita que se hizo y no quedó registrada. Valida la fecha (no futura, hasta un año atrás) y reutiliza closeVisit.
+export function markVisitDone(plan,visits,visit,doneDate,mode,today,actor,equipmentIds){
+ if(!['Planificada','En curso'].includes(visit.status))throw new Error('Esta visita ya no está pendiente.');
+ if(!validIso(doneDate))throw new Error('Elige una fecha válida.');
+ if(doneDate>today)throw new Error('La fecha no puede ser futura.');
+ if(doneDate<addDays(today,-365))throw new Error('La fecha es demasiado antigua.');
+ if(!plan)return {plan:null,visit:{...visit,status:'Completada',notes:[visit.notes,'Realizada el '+doneDate+'.'].filter(Boolean).join('\n')},cancel:[],create:[]};
+ return closeVisit(plan,visits,visit,doneDate,mode,today,actor,equipmentIds);}
 export const isLate=(visit,report)=>report.serviceDate>visit.dueDate;
 const PRIO={'Crítica':0,'Alta':1,'Media':2,'Baja':3};
 // Visitas abiertas agrupadas por urgencia respecto a hoy; ignora planes, cerradas y fechas inválidas.
@@ -96,7 +106,7 @@ export function complianceStats(visits,reports,today,days,people=[],filters={},e
 const s={from,to:ok?today:'',days:span,measured:0,completed:0,onTime:0,late:0,unknownDate:0,openOverdue:0,oldestOverdueDays:null,compliancePct:null,punctualityPct:null,avgLateDays:null,rows:[],months:[],details:[]},rows=new Map(),months=new Map(),late=[];
 if(ok){let y=+from.slice(0,4),m=+from.slice(5,7);const last=today.slice(0,7);for(;;){const ym=`${y}-${String(m).padStart(2,'0')}`;months.set(ym,{ym,label:`${MON[m-1]} ${y}`,measured:0,completed:0,pct:null});if(ym>=last)break;({year:y,month:m}=shiftMonth(y,m,1));}}
 for(const v of ok?visits:[]){if(v.type==='Plan de mantenimiento'||!validIso(v.dueDate)||v.dueDate<from||v.dueDate>today||f.some(k=>v[k]!==filters[k]))continue;const finished=v.status==='Completada',open=['Planificada','En curso'].includes(v.status)&&v.dueDate<today;if(!finished&&!open)continue;
-const r2=finished&&v.reportId&&live.get(v.reportId),done=finished&&r2&&validIso(r2.serviceDate)&&r2.serviceDate<=today?r2.serviceDate:'',key=ownerKey(v);let row=rows.get(key);if(!row){row={key,name:ownerName(v,people),account:!!v.ownerId,measured:0,completed:0,onTime:0,late:0,openOverdue:0,compliancePct:null};rows.set(key,row);}
+const r2=finished&&v.reportId&&live.get(v.reportId),done=finished&&r2&&validIso(r2.serviceDate)&&r2.serviceDate<=today?r2.serviceDate:finished&&!v.reportId?notesDoneDate(v,today):'',key=ownerKey(v);let row=rows.get(key);if(!row){row={key,name:ownerName(v,people),account:!!v.ownerId,measured:0,completed:0,onTime:0,late:0,openOverdue:0,compliancePct:null};rows.set(key,row);}
 const mo=months.get(v.dueDate.slice(0,7));let lateDays='';s.measured++;row.measured++;mo.measured++;
 if(finished){s.completed++;row.completed++;mo.completed++;if(!done)s.unknownDate++;else if(done<=v.dueDate){s.onTime++;row.onTime++;lateDays=0;}else{s.late++;row.late++;lateDays=dayNum(done)-dayNum(v.dueDate);late.push(lateDays);}}
 else{s.openOverdue++;row.openOverdue++;lateDays=todayN-dayNum(v.dueDate);s.oldestOverdueDays=Math.max(s.oldestOverdueDays??0,lateDays);}

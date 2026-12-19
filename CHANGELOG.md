@@ -1,3 +1,9 @@
+# 3.22.0 · Planner: «Ya se hizo» · 19 de diciembre de 2026
+
+- Cada visita Planificada tiene el botón **Ya se hizo**: eliges la fecha real (hasta un año atrás, no futura) y la visita queda Completada con la nota «Realizada el AAAA-MM-DD.». Si pertenece a un plan, eliges entre **contar desde esa fecha** (corre el calendario) o **mantener el calendario**.
+- Los indicadores de cumplimiento y puntualidad del Planner usan esa fecha para las visitas cerradas a mano (antes quedaban «sin fecha de realización»).
+- Sin migración. 339 pruebas automáticas superadas y 47 pruebas de navegador superadas.
+
 # 3.21.0 · Informes de Claude ligados al equipo y ficha QR más completa · 19 de diciembre de 2026
 
 - «Armar con Claude» tiene el selector **Equipo del catálogo**: por defecto detecta el equipo por TAG o serie del JSON; también puedes elegirlo o no vincular. Al vincular, cliente e instalación vienen del catálogo (el catálogo manda sobre el JSON; los datos extra del JSON se conservan) y el informe aparece en la ficha pública del equipo cuando se emite.
