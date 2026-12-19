@@ -14,6 +14,7 @@ export function claudeBrief(templateKey,company){
  const skeleton={informe:{title:base.title,serviceDate:'AAAA-MM-DD',customerCompany:'',customerName:'',customerRole:'',site:'',workOrder:'',technician:'',
   objective:'',scope:'',initialCondition:'',workPerformed:'',diagnosis:'',conclusions:'',recommendations:'',result:results.join(' | '),
   equipment:Object.fromEntries(Object.entries(base.equipment).filter(([k,v])=>equipmentFields.includes(k)&&v!==''&&k!=='fuel'&&k!=='phase').slice(0,8)),
+  ...(templateKey==='generator'?{schedule:{hourmeter:'',interval:base.schedule.interval,avgDailyHours:''}}:{}),
   measurements:base.measurements.map(m=>({label:m.label,value:'',unit:m.unit})),
   checklist:base.checklist.map(c=>({label:c.label,condition:conditions.join(' | '),notes:''})),
   customSections:base.customSections.map(s=>({title:s.title,content:''})),
@@ -52,6 +53,7 @@ export function importClaudeReport(text,{templateKey='general',company,folio=''}
  for(const k of shortFields)if(clean(src[k],importLimits.maxShort)){r[k]=clean(src[k],importLimits.maxShort);filled++;}
  if(/^\d{4}-\d{2}-\d{2}$/.test(String(src.serviceDate||''))&&!Number.isNaN(Date.parse(src.serviceDate)))r.serviceDate=src.serviceDate;
  if(results.includes(src.result))r.result=src.result;
+ if(src.schedule&&typeof src.schedule==='object')for(const k of ['hourmeter','interval','avgDailyHours']){const n=Number(String(src.schedule[k]??'').replace(',','.'));if(String(src.schedule[k]??'').trim()!==''&&Number.isFinite(n)&&n>=0&&n<=10000000){r.schedule[k]=String(n);filled++;}}
  if(src.equipment&&typeof src.equipment==='object')for(const k of equipmentFields){const v=clean(src.equipment[k],200);if(v){r.equipment[k]=v;filled++;}}
  if(Array.isArray(src.measurements)){
   for(const m of src.measurements.slice(0,200)){const label=clean(m?.label,200),value=clean(m?.value,40);if(!label||!value)continue;

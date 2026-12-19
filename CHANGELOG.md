@@ -1,3 +1,10 @@
+# 3.20.2 · Control por horómetro en cualquier plantilla · 19 de diciembre de 2026
+
+- En «Equipos» del editor hay un bloque **Control por horómetro** para todas las plantillas: horómetro actual, intervalo de mantenimiento (250 h por defecto) y uso promedio (h/día). El informe y el PDF muestran el horómetro, el **próximo mantenimiento** (lectura + intervalo) y la **fecha estimada** (fecha del servicio + intervalo ÷ uso diario) cuando hay una lectura. Los informes ya creados no cambian ni se pierden datos.
+- «Armar con Claude» acepta `schedule` (hourmeter, interval, avgDailyHours) y lo incluye en la estructura de Mantenimiento de grupo electrógeno.
+- Sin migración y sin cambios en el Worker de datos.
+- 335 pruebas automáticas superadas y 45 pruebas de navegador superadas.
+
 # 3.20.1 · Más fotos en «Armar con Claude» · 19 de diciembre de 2026
 
 - «Armar con Claude» acepta hasta 60 descripciones de foto por informe (antes 24). Solo cambia el cliente; no hay migración ni cambio en el Worker.
