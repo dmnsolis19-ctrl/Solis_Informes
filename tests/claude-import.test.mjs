@@ -48,3 +48,14 @@ test('el límite de descripciones de foto admite informes con muchas evidencias'
  assert.equal(r.captions.length,29);assert.equal(r.captions[28],'Foto 29');
  assert.equal(importClaudeReport(JSON.stringify({informe:{objective:'x',photoCaptions:Array.from({length:80},(_,i)=>'F'+i)}}),{templateKey:'general',company:newCompany()}).captions.length,60);
 });
+
+test('el horómetro viaja en el JSON, se normaliza y el informe lo muestra en cualquier plantilla',async()=>{
+ assert.deepEqual(skeleton('generator').informe.schedule,{hourmeter:'',interval:'250',avgDailyHours:''});assert.equal(skeleton('general').informe.schedule,undefined);
+ const r=importClaudeReport(JSON.stringify({informe:{objective:'Mantención',schedule:{hourmeter:'1674,93',interval:250,avgDailyHours:'4'}}}),{templateKey:'general',company});
+ assert.deepEqual(r.report.schedule,{hourmeter:'1674.93',interval:'250',avgDailyHours:'4'});
+ const bad=importClaudeReport(JSON.stringify({informe:{objective:'x',schedule:{hourmeter:'abc',interval:'-5',avgDailyHours:'1e99'}}}),{templateKey:'general',company});
+ assert.equal(bad.report.schedule.hourmeter,'');assert.equal(bad.report.schedule.interval,'250');assert.equal(bad.report.schedule.avgDailyHours,'');
+ const {renderDocument}=await import('../public/js/render.js');r.report.serviceDate='2026-12-05';
+ const html=renderDocument(r.report,'');assert.match(html,/Horómetro/);assert.match(html,/1674\.93 h/);assert.match(html,/1924\.93 h/);assert.match(html,/Fecha estimada/);assert.match(html,/06\/02\/2027|6 feb|2027/);
+ const none=renderDocument(importClaudeReport(JSON.stringify({informe:{objective:'x'}}),{templateKey:'general',company}).report,'');assert.doesNotMatch(none,/Próximo mantenimiento/);
+});

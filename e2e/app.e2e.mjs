@@ -1666,3 +1666,24 @@ test('ficha pública del equipo: se activa desde la etiqueta y se abre sin inici
     await visitor.close(); await context.close();
   } finally { own.stop(); }
 });
+
+test('el control por horómetro está disponible en cualquier plantilla y calcula el próximo mantenimiento', async () => {
+  const {context, page} = await newPage();
+  await openApp(page);
+  await createCompany(page);
+  await page.getByText('Nuevo informe').first().click();
+  await page.getByText('Informe técnico general').first().click();
+  await page.locator('.editor-grid').waitFor();
+  await page.getByRole('tab', {name: 'Equipos'}).click();
+  await page.getByText('Control por horómetro').waitFor();
+  await page.fill('[data-field="schedule.hourmeter"]', '1674.93');
+  await page.fill('[data-field="schedule.avgDailyHours"]', '4');
+  await page.fill('[data-field="serviceDate"]', '2026-12-05').catch(() => {});
+  await page.locator('button', {hasText: 'Vista previa'}).first().click();
+  const frame = page.frameLocator('#report-preview');
+  await frame.getByText('1924.93 h').waitFor();
+  assert.match(await frame.locator('body').innerText(), /próximo mantenimiento/i);
+  assert.match(await frame.locator('body').innerText(), /fecha estimada/i);
+  assert.deepEqual(page.errors, []);
+  await context.close();
+});

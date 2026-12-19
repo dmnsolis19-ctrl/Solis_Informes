@@ -1,10 +1,14 @@
-# SOLIS Field Pro 3.20.1
+# SOLIS Field Pro 3.20.2
 
 Plataforma para informes técnicos, diagnósticos, evaluaciones de terreno, propuestas y seguimiento de intervenciones. Conserva el trabajo local y sincroniza con Cloudflare al recuperar conexión, con la aplicación abierta.
 
-**Si ya está publicada, empieza por [ACTUALIZAR_v3.20.1.md](ACTUALIZAR_v3.20.1.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
+**Si ya está publicada, empieza por [ACTUALIZAR_v3.20.2.md](ACTUALIZAR_v3.20.2.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
 
 Para una instalación nueva, copia `wrangler.example.jsonc` como `wrangler.jsonc` y sigue [docs/GITHUB_CLOUDFLARE.md](docs/GITHUB_CLOUDFLARE.md).
+
+## Novedades 3.20.2
+
+- **Control por horómetro en cualquier plantilla:** horómetro actual, intervalo de mantenimiento y uso promedio, con el próximo mantenimiento y la fecha aproximada en el informe. Antes solo aparecía en Mantenimiento de grupo electrógeno. El JSON de «Armar con Claude» también los trae.
 
 ## Novedades 3.20.1
 
