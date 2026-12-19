@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newOperation, normalizeOperation} from '../public/js/operations.js';
-import {rescheduleVisit, cancelVisit, dateRangeForReschedule, sameOwnerLoad, newVisit, ensureOccurrences, regeneratePlan, closeVisit, shouldWriteCancel, shouldWriteCreate, visitsToClose, urgencyBuckets, monthGrid, complianceStats} from '../public/js/planner.js';
+import {rescheduleVisit, cancelVisit, dateRangeForReschedule, sameOwnerLoad, newVisit, ensureOccurrences, regeneratePlan, closeVisit, shouldWriteCancel, shouldWriteCreate, visitsToClose, urgencyBuckets, monthGrid, complianceStats, markVisitDone, notesDoneDate} from '../public/js/planner.js';
 import {fmtDate} from '../public/js/domain.js';
 
 const TODAY = '2026-11-12';
@@ -190,4 +190,26 @@ test('visitas reprogramadas y canceladas siguen las reglas de las vistas del Pla
 test('visitsToClose ignora las canceladas aunque tengan un informe emitido', () => {
   const gone = cancelVisit(visit({reportId: 'r1'}), '', TODAY);
   assert.deepEqual(visitsToClose([gone], [{id: 'r1', status: 'Emitido'}]), []);
+});
+
+test('markVisitDone cierra una visita vencida con la fecha real, valida el rango y alimenta el cumplimiento', () => {
+  const p0 = plan({anchorDate: '2026-10-01'});
+  const late = {...newVisit(p0, '2026-11-02')}, rows = [late];
+  const r = markVisitDone(p0, rows, late, '2026-11-05', 'shift', TODAY, 'Ana', eq);
+  assert.equal(r.visit.status, 'Completada');
+  assert.match(r.visit.notes, /Realizada el 2026-11-05\./);
+  assert.equal(r.plan.anchorDate, '2026-11-05');
+  assert.equal(r.create.every(x => x.dueDate > '2026-11-05'), true);
+  assert.equal(notesDoneDate(r.visit, TODAY), '2026-11-05');
+  assert.equal(notesDoneDate(r.visit, '2026-11-01'), '', 'una fecha futura no cuenta');
+  const k = markVisitDone(p0, rows, late, '2026-11-05', 'keep', TODAY, 'Ana', eq);
+  assert.equal(k.plan.anchorDate, p0.anchorDate);
+  const solo = markVisitDone(null, [], late, '2026-11-05', 'keep', TODAY, 'Ana', eq);
+  assert.equal(solo.visit.status, 'Completada'); assert.equal(solo.plan, null);
+  assert.throws(() => markVisitDone(p0, rows, late, '2026-11-13', 'keep', TODAY, 'Ana', eq), /futura/);
+  assert.throws(() => markVisitDone(p0, rows, late, '2025-01-01', 'keep', TODAY, 'Ana', eq), /antigua/);
+  assert.throws(() => markVisitDone(p0, rows, late, 'x', 'keep', TODAY, 'Ana', eq), /válida/);
+  assert.throws(() => markVisitDone(p0, rows, {...late, status: 'Completada'}, '2026-11-05', 'keep', TODAY, 'Ana', eq), /pendiente/);
+  const st = complianceStats([r.visit], [], TODAY, 90, [], {}, []);
+  assert.equal(st.completed, 1); assert.equal(st.unknownDate, 0); assert.equal(st.late, 1);
 });

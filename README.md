@@ -1,10 +1,14 @@
-# SOLIS Field Pro 3.21.0
+# SOLIS Field Pro 3.22.0
 
 Plataforma para informes técnicos, diagnósticos, evaluaciones de terreno, propuestas y seguimiento de intervenciones. Conserva el trabajo local y sincroniza con Cloudflare al recuperar conexión, con la aplicación abierta.
 
-**Si ya está publicada, empieza por [ACTUALIZAR_v3.21.0.md](ACTUALIZAR_v3.21.0.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
+**Si ya está publicada, empieza por [ACTUALIZAR_v3.22.0.md](ACTUALIZAR_v3.22.0.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
 
 Para una instalación nueva, copia `wrangler.example.jsonc` como `wrangler.jsonc` y sigue [docs/GITHUB_CLOUDFLARE.md](docs/GITHUB_CLOUDFLARE.md).
+
+## Novedades 3.22.0
+
+- **Planner: botón «Ya se hizo»** en cada visita pendiente. Si la mantención se hizo y no quedó registrada, la marcas como realizada con la fecha real; el plan puede contar las próximas visitas desde esa fecha o mantener el calendario. Queda en el cumplimiento del Planner con esa fecha.
 
 ## Novedades 3.21.0
 
