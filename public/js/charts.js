@@ -56,6 +56,11 @@ export function normalizeCharts(list) {
     if (!chartSources.includes(source)) throw new Error('Origen de gráfico inválido.');
     const tz = raw.tz ?? 'UTC';
     if (!validTimeZone(tz)) throw new Error('Zona horaria de gráfico inválida.');
+    if (raw.kind === 'bars') {
+      if (!Array.isArray(raw.bars) || raw.bars.length < 2 || raw.bars.length > 40) throw new Error('Un gráfico de barras necesita entre 2 y 40 barras.');
+      const bars = raw.bars.map(b => { if (!b || typeof b.label !== 'string' || !b.label.trim() || b.label.length > 120 || !finite(b.v) || Math.abs(b.v) > 1e15) throw new Error('Barra de gráfico inválida.'); return {label: b.label.trim(), v: b.v}; });
+      return {id: raw.id, title, unit: text(raw.unit ?? '', 30).trim(), source, note: text(raw.note ?? '', 500), tz, kind: 'bars', bars, points: []};
+    }
     if (!Array.isArray(raw.points) || raw.points.length < 2 || raw.points.length > chartLimits.maxPoints) throw new Error(`Cada gráfico necesita entre 2 y ${chartLimits.maxPoints} puntos.`);
     const points = raw.points.map(p => {
       if (!p || !Number.isInteger(p.t) || p.t < chartLimits.minTime || p.t > chartLimits.maxTime || !finite(p.v) || Math.abs(p.v) > 1e15) throw new Error('Punto de gráfico inválido.');
@@ -90,8 +95,14 @@ export function formatTime(t, tz, span) {
 export const formatDateTime = (t, tz) => { const p = dateParts(t, tz); return `${p.day}/${p.month}/20${p.year} ${p.hour === '24' ? '00' : p.hour}:${p.minute}`; };
 
 /** SVG de un gráfico de líneas. Todo el texto pasa por escapeHtml. */
-export function chartSvg(chart, {width = 720, height = 260} = {}) {
-  const m = {l: 58, r: 16, t: 14, b: 34}, w = width - m.l - m.r, h = height - m.t - m.b, pts = chart.points;
+export const chartMargins = {l: 58, r: 16, t: 14, b: 34};
+export function chartWindow(points, from, to) {
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return points;
+  const sub = points.filter(p => p.t >= from && p.t <= to);
+  return sub.length >= 2 ? sub : points;
+}
+export function chartSvg(chart, {width = 720, height = 260, from, to} = {}) {
+  const m = chartMargins, w = width - m.l - m.r, h = height - m.t - m.b, pts = chartWindow(chart.points, from, to);
   const values = pts.map(p => p.v), scale = niceScale(Math.min(...values), Math.max(...values));
   const t0 = pts[0].t, t1 = pts.at(-1).t, span = Math.max(1, t1 - t0);
   const x = t => m.l + ((t - t0) / span) * w, y = v => m.t + h - ((v - scale.lo) / (scale.hi - scale.lo)) * h;
@@ -105,9 +116,20 @@ export function chartSvg(chart, {width = 720, height = 260} = {}) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${e('Gráfico: ' + chart.title)}" font-family="Arial,Helvetica,sans-serif"><title>${e(chart.title)}</title><rect width="${width}" height="${height}" fill="#fff"/>${grid}<line x1="${m.l}" x2="${m.l}" y1="${m.t}" y2="${m.t + h}" stroke="#6b7c86"/><line x1="${m.l}" x2="${m.l + w}" y1="${m.t + h}" y2="${m.t + h}" stroke="#6b7c86"/>${unit}${xLabels}<polyline points="${line}" fill="none" stroke="var(--doc-primary,#123f54)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>${marks}</svg>`;
 }
 
+
+/** SVG de barras horizontales: compara lecturas del mismo informe (por ejemplo, Modo 1 frente a Modo 2). */
+export function barsSvg(chart, {width = 720} = {}) {
+  const bars = chart.bars, rowH = 30, m = {l: 230, r: 70, t: 8, b: 8}, height = m.t + m.b + bars.length * rowH, w = width - m.l - m.r;
+  const max = Math.max(...bars.map(b => Math.abs(b.v)), 0) || 1, r1 = n => Math.round(n * 10) / 10;
+  const short = t => t.length > 38 ? t.slice(0, 37) + '…' : t;
+  const rows = bars.map((b, i) => { const y = m.t + i * rowH, len = Math.max(1, Math.abs(b.v) / max * w); return `<text x="${m.l - 8}" y="${y + 18}" text-anchor="end" font-size="11" fill="#243844">${e(short(b.label))}</text><rect x="${m.l}" y="${y + 5}" width="${r1(len)}" height="18" rx="2" fill="var(--doc-primary,#123f54)" fill-opacity="${b.v < 0 ? .45 : .9}"/><text x="${r1(m.l + len + 6)}" y="${y + 18}" font-size="11" font-weight="bold" fill="#243844">${e(number(b.v))}</text>`; }).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${e('Gráfico de barras: ' + chart.title)}" font-family="Arial,Helvetica,sans-serif"><title>${e(chart.title)}</title><rect width="${width}" height="${height}" fill="#fff"/><line x1="${m.l}" x2="${m.l}" y1="${m.t}" y2="${height - m.b}" stroke="#6b7c86"/>${rows}</svg>`;
+}
+
 export function chartFigure(chart, index) {
+  if (chart.kind === 'bars') return `<figure class="doc-chart"><figcaption><b>Gráfico ${index + 1}. </b>${e(chart.title)}${chart.unit ? ` <span>(${e(chart.unit)})</span>` : ''}</figcaption>${barsSvg(chart)}${chart.note ? `<p class="doc-chart-note">${e(chart.note)}</p>` : ''}</figure>`;
   const s = chartSummary(chart.points), unit = chart.unit ? ' ' + chart.unit : '';
   const origin = {history: 'Historial del equipo', energy: 'Datos importados', manual: 'Registro manual'}[chart.source];
-  return `<figure class="doc-chart"><figcaption><b>Gráfico ${index + 1}. </b>${e(chart.title)}${chart.unit ? ` <span>(${e(chart.unit)})</span>` : ''}</figcaption>${chartSvg(chart)}<table class="doc-chart-stats"><thead><tr><th>Mínimo</th><th>Máximo</th><th>Promedio</th><th>Primero</th><th>Último</th><th>Muestras</th></tr></thead><tbody><tr><td>${e(number(s.min) + unit)}</td><td>${e(number(s.max) + unit)}</td><td>${e(number(s.avg) + unit)}</td><td>${e(number(s.first) + unit)}</td><td>${e(number(s.last) + unit)}</td><td>${s.count}</td></tr></tbody></table><p class="doc-note">${e(origin)} · ${e(formatDateTime(s.from, chart.tz))} a ${e(formatDateTime(s.to, chart.tz))} (${e(chart.tz)})${chart.note ? ' · ' + e(chart.note) : ''}</p></figure>`;
+  return `<figure class="doc-chart" data-chart="${e(JSON.stringify({title: chart.title, unit: chart.unit, tz: chart.tz, points: chart.points.map(p => [p.t, p.v])}))}"><figcaption><b>Gráfico ${index + 1}. </b>${e(chart.title)}${chart.unit ? ` <span>(${e(chart.unit)})</span>` : ''}</figcaption>${chartSvg(chart)}<table class="doc-chart-stats"><thead><tr><th>Mínimo</th><th>Máximo</th><th>Promedio</th><th>Primero</th><th>Último</th><th>Muestras</th></tr></thead><tbody><tr><td>${e(number(s.min) + unit)}</td><td>${e(number(s.max) + unit)}</td><td>${e(number(s.avg) + unit)}</td><td>${e(number(s.first) + unit)}</td><td>${e(number(s.last) + unit)}</td><td>${s.count}</td></tr></tbody></table><p class="doc-note">${e(origin)} · ${e(formatDateTime(s.from, chart.tz))} a ${e(formatDateTime(s.to, chart.tz))} (${e(chart.tz)})${chart.note ? ' · ' + e(chart.note) : ''}</p></figure>`;
 }
 export const renderCharts = list => list?.length ? `<div class="doc-charts">${list.map(chartFigure).join('')}</div>` : '';

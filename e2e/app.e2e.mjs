@@ -1493,3 +1493,120 @@ test('informe híbrido firmable: se aprueba, lo firman técnico y cliente con el
     await context.close();
   } finally { own.stop(); }
 });
+
+test('Armar con Claude: se copian las instrucciones, se pega la respuesta y las descripciones se aplican a las fotos en orden', async () => {
+  const {context, page} = await newPage({permissions: ['clipboard-read', 'clipboard-write']});
+  await openApp(page);
+  await createCompany(page);
+  await page.getByText('Plantillas').first().click();
+  await page.getByRole('button', {name: 'Armar con Claude'}).first().click();
+  await page.selectOption('#claude-template', 'generator');
+  await page.getByRole('button', {name: 'Copiar instrucciones para Claude'}).click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(copied, /grupo electrógeno/); assert.match(copied, /```json/); assert.match(copied, /No inventes/);
+  const reply = JSON.stringify({informe: {title: 'Mantenimiento de generador', serviceDate: '2026-05-02', customerCompany: 'Cliente SpA', site: 'Planta Norte', technician: 'Juan Pérez', objective: 'Verificar el estado del generador.', scope: 'Inspección completa.', workPerformed: 'Se revisaron filtros y niveles.', conclusions: 'Equipo operativo.', findings: [{title: 'Filtro saturado', description: 'Se observó filtro con suciedad.', recommendation: 'Reemplazar en la próxima visita.', priority: 'Media'}], photoCaptions: ['Filtro de aire sucio.', 'Placa del generador.']}});
+  await page.fill('#claude-text', 'Aquí va:\n```json\n' + reply + '\n```');
+  await page.getByRole('button', {name: 'Crear borrador'}).click();
+  await page.locator('.editor-grid').waitFor();
+  const r = await page.evaluate(async () => { const db = await import('/js/store.js'); const x = (await db.all('reports')).find(r => r.title === 'Mantenimiento de generador'); return {status: x.status, objective: x.objective, customer: x.customerCompany, findings: x.findings.length, tag: x.template}; });
+  assert.deepEqual(r, {status: 'Borrador', objective: 'Verificar el estado del generador.', customer: 'Cliente SpA', findings: 1, tag: 'generator'});
+  // las fotos se agregan en el mismo orden y reciben su descripción
+  const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 300; const g = c.getContext('2d'); g.fillStyle = '#668'; g.fillRect(0, 0, 400, 300); return c.toDataURL('image/png').split(',')[1]; });
+  await page.locator('[data-action="tab"][data-index="5"]').first().click();
+  await page.setInputFiles('input[type=file][accept*="image/png"]', [{name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64')}, {name: 'b.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64')}]);
+  await eventually(async () => assert.deepEqual(await page.evaluate(async () => { const db = await import('/js/store.js'); return (await db.all('reports')).find(r => r.title === 'Mantenimiento de generador').photos.map(p => p.caption); }), ['Filtro de aire sucio.', 'Placa del generador.']));
+  // un JSON inválido no crea nada y explica qué hacer
+  await page.getByText('Plantillas').first().click();
+  await page.getByRole('button', {name: 'Armar con Claude'}).first().click();
+  await page.fill('#claude-text', 'no es json');
+  await page.getByRole('button', {name: 'Crear borrador'}).click();
+  await page.locator('#toast.visible', {hasText: 'No encontré un JSON'}).waitFor();
+  await context.close();
+});
+
+test('presentar gráficos: toca para ver el valor, arrastra para acercar y restablece; el gráfico de barras compara mediciones', async () => {
+  const {context, page} = await newPage();
+  await openApp(page);
+  await createCompany(page);
+  await page.getByText('Nuevo informe').first().click();
+  await page.getByText('Informe técnico general').first().click();
+  await page.locator('.editor-grid').waitFor();
+  await eventually(async () => assert.equal(await page.evaluate(async () => (await (await import('/js/store.js')).all('reports')).length), 1));
+  await page.evaluate(async () => {
+    const db = await import('/js/store.js'), r = (await db.all('reports'))[0], t0 = Date.UTC(2026, 4, 1, 12);
+    r.charts = [{id: 'l1', title: 'SOC durante la carga', unit: '%', source: 'manual', note: '', tz: 'America/Santiago', points: Array.from({length: 30}, (_, i) => ({t: t0 + i * 600000, v: 30 + i * 1.5}))}];
+    r.measurements = [{id: 'm1', label: 'Modo 1 · Generador', value: '7000', unit: 'W', reference: ''}, {id: 'm2', label: 'Modo 2 · Solar', value: '4200', unit: 'W', reference: ''}];
+    await db.saveEntity('reports', r);
+  });
+  await page.reload({waitUntil: 'networkidle'});
+  await page.getByText('Informes').first().click();
+  await page.locator('.report-open').first().click();
+  await page.locator('[data-action="tab"][data-index="2"]').first().click();
+  // gráfico de barras desde las mediciones
+  await page.getByRole('button', {name: 'Comparar mediciones'}).click();
+  await page.locator('[data-bar]').first().check(); await page.locator('[data-bar]').nth(1).check();
+  await page.fill('#bars-title', 'Potencia por modo');
+  await page.getByRole('button', {name: 'Agregar gráfico'}).click();
+  await page.locator('#toast.visible', {hasText: 'Gráfico agregado'}).waitFor();
+  // presentación interactiva
+  await page.getByRole('button', {name: 'Presentar gráficos al cliente'}).click();
+  const svg = page.locator('.chart-present .chart-live svg').first();
+  await svg.waitFor();
+  assert.equal(await page.locator('.chart-present figure.doc-chart').count(), 2);
+  const box = await svg.boundingBox();
+  const labelBefore = await page.locator('.chart-present figure').first().locator('svg text').last().textContent();
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.locator('.chart-tip').first().waitFor({state: 'visible'});
+  assert.match(await page.locator('.chart-tip').first().innerText(), /%.*\d{2}\/\d{2}\/20\d{2} \d{2}:\d{2}/);
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5); await page.mouse.down(); await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5, {steps: 8}); await page.mouse.up();
+  await page.getByRole('button', {name: 'Restablecer zoom'}).waitFor({state: 'visible'});
+  const labelZoom = await page.locator('.chart-present figure').first().locator('svg text').last().textContent();
+  assert.notEqual(labelZoom, labelBefore);
+  await page.getByRole('button', {name: 'Restablecer zoom'}).click();
+  assert.equal(await page.getByRole('button', {name: 'Restablecer zoom'}).isHidden(), true);
+  assert.match(await page.locator('.chart-present figure').nth(1).innerText(), /Potencia por modo/);
+  await context.close();
+});
+
+test('Armar con IA: genera un borrador y se revisa bloque por bloque; solo se incorpora lo confirmado', async () => {
+  const own = await startServer();
+  try {
+    const {context, page} = await newPage();
+    await openApp(page, own.url);
+    await page.getByText('Sincronización').first().click();
+    await page.fill('#login-email', 'ia@e2e.test'); await page.fill('#login-password', 'e2e-password-12345');
+    await page.locator('summary', {hasText: 'Primer acceso'}).click();
+    await page.fill('#setup-token', SETUP_TOKEN);
+    await page.getByText('Conectar dispositivo').click();
+    await page.waitForSelector('text=Cerrar sesión');
+    await createCompany(page);
+    await page.getByText('Nuevo informe').first().click();
+    await page.getByText('Informe técnico general').first().click();
+    await page.locator('.editor-grid').waitFor();
+    let sent = null;
+    await page.route('**/api/ai/draft', async route => {
+      sent = route.request().postDataJSON();
+      await route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({requiresReview: true, engine: 'cloudflare', warnings: [], photoNotes: {}, draft: {fields: {objective: 'Revisar el equipo tras la falla.', scope: 'Inspección del tablero.', workPerformed: 'Se midió la tensión y se ajustó el parámetro.'}, sections: {}, captions: {}, questions: ['¿Cuál era la tensión inicial?']}})});
+    });
+    await page.getByRole('button', {name: 'Armar con IA'}).click();
+    await page.getByRole('button', {name: 'Generar borrador'}).click();
+    await page.locator('#toast.visible', {hasText: 'Cuéntale a la IA'}).waitFor();
+    await page.fill('#ai-notes', 'El cliente reportó una caída de tensión; llegué, medí y ajusté el parámetro.');
+    await page.getByRole('button', {name: 'Generar borrador'}).click();
+    await page.getByText('¿Cuál era la tensión inicial?').waitFor();
+    assert.match(sent.notes, /caída de tensión/); assert.equal(sent.template, 'general'); assert.deepEqual(sent.photos, []);
+    await page.getByRole('button', {name: 'Revisar propuestas'}).click();
+    await page.getByText('Bloque 1 de 3').waitFor();
+    await page.fill('#ai-step-text', 'Revisar el equipo tras la falla de tensión.');
+    await page.getByRole('button', {name: 'Usar y continuar'}).click();
+    await page.getByText('Bloque 2 de 3').waitFor();
+    await page.getByRole('button', {name: 'Omitir este bloque'}).click();
+    await page.getByText('Bloque 3 de 3').waitFor();
+    await page.getByRole('button', {name: 'Usar y continuar'}).click();
+    await page.getByText('Incorporaste 2 bloques').waitFor();
+    const r = await page.evaluate(async () => { const db = await import('/js/store.js'); const x = (await db.all('reports')).find(r => r.template === 'general'); return {objective: x.objective, scope: x.scope, work: x.workPerformed, hist: x.history.map(h => h.action)}; });
+    assert.equal(r.objective, 'Revisar el equipo tras la falla de tensión.'); assert.equal(r.scope, ''); assert.match(r.work, /ajustó el parámetro/);
+    assert.ok(r.hist.some(h => /sugerido por IA y revisado: Objetivo/.test(h)));
+    await context.close();
+  } finally { own.stop(); }
+});

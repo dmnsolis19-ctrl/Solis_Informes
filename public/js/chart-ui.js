@@ -2,7 +2,8 @@
 import {escapeHtml as e, uid} from './domain.js';
 import {measurementSeries, latestReports} from './operations.js';
 import {parseCsv, detectColumns, buildChartsFromCsv, guessUnit, importLimits} from './energy-import.js';
-import {chartLimits} from './charts.js';
+import {chartLimits, normalizeCharts, renderCharts} from './charts.js';
+import {enhanceCharts} from './chart-view.js';
 
 const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
 let pendingCsv = null;
@@ -11,9 +12,10 @@ const originLabel = {history: 'Historial del equipo', energy: 'Datos importados'
 
 export function chartsPanel(r) {
   const editable = r.status === 'Borrador', charts = r.charts || [];
-  const buttons = editable ? `<div class="button-row"><button class="btn secondary small" data-action="chart-history">Tendencia del equipo</button><button class="btn secondary small" data-action="chart-import">Importar datos (CSV)</button></div>` : '';
-  const list = charts.map((c, i) => `<div class="repeat-card"><div class="repeat-heading"><b>Gráfico ${i + 1}</b>${editable ? `<button class="icon-btn remove" data-action="chart-remove" data-index="${i}" aria-label="Quitar gráfico">×</button>` : ''}</div><div class="form-grid"><label class="field wide"><span>Título</span><input data-field="charts.${i}.title" value="${e(c.title)}" maxlength="200" ${editable ? '' : 'disabled'}></label><label class="field wide"><span>Nota (opcional)</span><input data-field="charts.${i}.note" value="${e(c.note || '')}" maxlength="500" ${editable ? '' : 'disabled'}></label></div><p class="muted">${e(originLabel[c.source] || '')} · ${c.points.length} puntos${c.unit ? ' · ' + e(c.unit) : ''}</p></div>`).join('');
-  return `<div class="subheading"><h3>Gráficos y tendencias</h3>${buttons}</div><p class="muted">Los gráficos se guardan con el informe y aparecen en «Mediciones y pruebas» del documento. Importa un CSV de tu registrador o compara lecturas del mismo equipo en visitas anteriores.</p>${list || '<p class="muted">Aún no hay gráficos en este informe.</p>'}`;
+  const buttons = editable ? `<div class="button-row"><button class="btn secondary small" data-action="chart-history">Tendencia del equipo</button><button class="btn secondary small" data-action="chart-import">Importar datos (CSV)</button><button class="btn secondary small" data-action="chart-bars">Comparar mediciones</button></div>` : '';
+  const present = charts.length ? '<div class="button-row"><button class="btn primary small" data-action="chart-present">Presentar gráficos al cliente</button></div>' : '';
+  const list = charts.map((c, i) => `<div class="repeat-card"><div class="repeat-heading"><b>Gráfico ${i + 1}</b>${editable ? `<button class="icon-btn remove" data-action="chart-remove" data-index="${i}" aria-label="Quitar gráfico">×</button>` : ''}</div><div class="form-grid"><label class="field wide"><span>Título</span><input data-field="charts.${i}.title" value="${e(c.title)}" maxlength="200" ${editable ? '' : 'disabled'}></label><label class="field wide"><span>Nota (opcional)</span><input data-field="charts.${i}.note" value="${e(c.note || '')}" maxlength="500" ${editable ? '' : 'disabled'}></label></div><p class="muted">${e(originLabel[c.source] || '')} · ${c.kind === 'bars' ? c.bars.length + ' barras' : c.points.length + ' puntos'}${c.unit ? ' · ' + e(c.unit) : ''}</p></div>`).join('');
+  return `<div class="subheading"><h3>Gráficos y tendencias</h3>${buttons}</div>${present}<p class="muted">Los gráficos se guardan con el informe y aparecen en «Mediciones y pruebas» del documento. Importa un CSV de tu registrador o compara lecturas del mismo equipo en visitas anteriores.</p>${list || '<p class="muted">Aún no hay gráficos en este informe.</p>'}`;
 }
 
 function currentReadings(report) {
@@ -62,10 +64,36 @@ export async function handleChartAction(button, ctx) {
   const a = button.dataset.action, {state} = ctx;
   if (!a?.startsWith('chart-')) return false;
   const report = state.report;
+  const present = a === 'chart-present';
+  if (present && !report?.charts?.length) throw new Error('Este informe aún no tiene gráficos.');
+  if (present) {
+    ctx.modal('Gráficos del informe', `<p class="muted">Toca un punto para ver su valor y hora; arrastra para acercar. Así puedes explicarle los datos al cliente en terreno.</p><div class="chart-present">${renderCharts(report.charts)}</div>`, {wide: true});
+    enhanceCharts(document.querySelector('.chart-present'));
+    return true;
+  }
   if (!report || report.status !== 'Borrador') throw new Error('Solo puedes cambiar gráficos en borradores.');
   report.charts ||= [];
   const room = chartLimits.maxCharts - report.charts.length;
 
+  if (a === 'chart-bars') {
+    const groups = new Map();
+    currentReadings(report).forEach((m, i) => { const unit = (m.unit || '').trim(); if (!groups.has(unit)) groups.set(unit, []); groups.get(unit).push([i, m]); });
+    const usable = [...groups].filter(([, rows]) => rows.length >= 2);
+    if (!usable.length) { ctx.toast('Necesitas al menos dos mediciones numéricas con la misma unidad.', true); return true; }
+    const all = currentReadings(report);
+    ctx.modal('Comparar mediciones', `<p class="muted">Elige lecturas con la misma unidad para compararlas en barras (por ejemplo, potencia en Modo 1 frente a Modo 2).</p><label class="field"><span>Título del gráfico</span><input id="bars-title" maxlength="200" value="Comparación de mediciones"></label>${usable.map(([unit, rows]) => `<fieldset class="field"><legend>${e(unit || 'Sin unidad')}</legend>${rows.map(([i, m]) => `<label class="check"><input type="checkbox" data-bar="${i}"> ${e(m.label)} · ${e(m.value)}</label>`).join('')}</fieldset>`).join('')}<div class="modal-actions"><button class="btn primary" data-action="chart-bars-add">Agregar gráfico</button></div>`);
+    return true;
+  }
+  if (a === 'chart-bars-add') {
+    if (room < 1) throw new Error(`Máximo ${chartLimits.maxCharts} gráficos por informe.`);
+    const all = currentReadings(report), picked = [...document.querySelectorAll('[data-bar]:checked')].map(x => all[Number(x.dataset.bar)]);
+    if (picked.length < 2) throw new Error('Marca al menos dos mediciones.');
+    const units = new Set(picked.map(m => (m.unit || '').trim()));
+    if (units.size > 1) throw new Error('Las mediciones marcadas deben tener la misma unidad.');
+    const [unit] = units, chart = {id: uid(), kind: 'bars', title: document.querySelector('#bars-title').value.trim() || 'Comparación de mediciones', unit, source: 'manual', note: '', tz: 'UTC', bars: picked.map(m => ({label: m.label, v: Number(String(m.value).replace(',', '.'))}))};
+    report.charts = normalizeCharts([...report.charts, chart]);
+    ctx.markDirty(); await ctx.persist(); ctx.closeModal(); ctx.render(); ctx.toast('Gráfico agregado.'); return true;
+  }
   if (a === 'chart-remove') { report.charts.splice(Number(button.dataset.index), 1); ctx.markDirty(); await ctx.persist(); ctx.render(); return true; }
 
   if (a === 'chart-history') {

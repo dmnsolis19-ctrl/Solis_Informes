@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newCompany,normalizeReport,templates} from '../public/js/domain.js';
+import {claudeBrief,importClaudeReport,importLimits} from '../public/js/claude-import.js';
+import {validateReportData} from '../worker/validation.js';
+const company={...newCompany(),id:'c1',name:'SOLIS Ingeniería'};
+const skeleton=key=>JSON.parse(/```json\n([\s\S]*?)```/.exec(claudeBrief(key,company))[1]);
+test('las instrucciones para Claude incluyen la plantilla, las reglas y una estructura JSON válida',()=>{
+ for(const key of Object.keys(templates)){const brief=claudeBrief(key,company);assert.ok(brief.includes(templates[key].label));assert.match(brief,/No inventes/);const s=skeleton(key);assert.ok(Array.isArray(s.informe.checklist));assert.ok(Array.isArray(s.informe.photoCaptions));}
+ const h=skeleton('hybrid').informe;assert.equal(h.measurements.length,24);assert.equal(h.checklist.length,10);assert.equal(h.customSections.length,6);assert.equal(h.equipment.brand,'Victron Energy');
+});
+const reply=`Aquí está el informe:\n\`\`\`json\n${JSON.stringify({informe:{title:'Puesta en marcha sistema híbrido',serviceDate:'2026-05-02',customerCompany:'Cliente SpA',site:'Predio',technician:'Juan Pérez',objective:'Poner en marcha el sistema.',scope:'Inversores y baterías.',workPerformed:'Se configuró y probó.<script>alert(1)</script>',conclusions:'Opera estable.',result:'Con observaciones',
+ equipment:{serial:'SN-1',brand:'Victron Energy',hackme:'x'},
+ measurements:[{label:'MODO 1 · potencia del generador',value:7000,unit:'W'},{label:'Medición extra',value:'12',unit:'V'},{label:'Sin valor',value:''}],
+ checklist:[{label:'Sincronización generador–inversor',condition:'conforme'},{label:'Reloj del controlador',condition:'Atención',notes:''},{label:'Ítem inventado',condition:'Conforme'},{label:'Sensor de combustible',condition:'Perfecto'}],
+ customSections:[{title:'Modo 1 · Solo generador',content:'Prueba con generador.'},{title:'Sección nueva',content:'Texto.'}],
+ findings:[{title:'Umbral nocturno',description:'Quedó en 30 %.',recommendation:'Revisar en una semana.',priority:'alta',dueDate:'2026-06-01'},{title:'Incompleto',description:'x'}],
+ photoCaptions:['Tablero abierto.','Pantalla del Cerbo.'],
+ status:'Emitido',id:'robado',clientSignature:'data:image/png;base64,AAAA',folio:'X-1',integrity:{hash:'x'}}},null,2)}\n\`\`\`\nFalta el SOC de arranque.`;
+test('importa el JSON de Claude como borrador, con coincidencia de etiquetas y sin campos peligrosos',()=>{
+ const {report:r,captions,warnings,filled}=importClaudeReport(reply,{templateKey:'hybrid',company,folio:'PH-1'});
+ assert.equal(r.status,'Borrador');assert.equal(r.template,'hybrid');assert.equal(r.folio,'PH-1');assert.notEqual(r.id,'robado');assert.equal(r.clientSignature,'');assert.equal(r.integrity,null);
+ assert.equal(r.objective,'Poner en marcha el sistema.');assert.doesNotMatch(r.workPerformed,/<script>/);assert.equal(r.serviceDate,'2026-05-02');assert.equal(r.result,'Con observaciones');
+ assert.equal(r.equipment.serial,'SN-1');assert.equal('hackme' in r.equipment,false);
+ assert.equal(r.measurements.find(m=>m.label==='Modo 1 · Potencia del generador').value,'7000');assert.equal(r.measurements.find(m=>m.label==='Medición extra').value,'12');assert.equal(r.measurements.some(m=>m.label==='Sin valor'),false);
+ assert.equal(r.checklist.find(c=>c.label.startsWith('Sincronización')).condition,'Conforme');assert.equal(r.checklist.find(c=>c.label==='Reloj del controlador').condition,'Atención');assert.equal(r.checklist.find(c=>c.label==='Sensor de combustible').condition,'');assert.equal(r.checklist.some(c=>c.label==='Ítem inventado'),false);
+ assert.equal(r.customSections.find(s=>s.title==='Modo 1 · Solo generador').content,'Prueba con generador.');assert.ok(r.customSections.some(s=>s.title==='Sección nueva'));assert.equal(r.customSections.length,7);
+ assert.equal(r.findings.length,1);assert.equal(r.findings[0].priority,'Alta');assert.equal(r.findings[0].status,'Pendiente');
+ assert.deepEqual(captions,['Tablero abierto.','Pantalla del Cerbo.']);
+ assert.ok(warnings.some(w=>/Ítem de checklist no reconocido/.test(w)));assert.ok(warnings.some(w=>/Falta la observación de «Reloj del controlador»/.test(w)));assert.ok(warnings.some(w=>/Condición no válida/.test(w)));assert.ok(warnings.some(w=>/Hallazgo incompleto/.test(w)));
+ assert.ok(filled>10);assert.match(r.history.at(-1).action,/Claude/);
+ // el resultado es aceptado por la normalización local y por la validación del servidor
+ const copy=JSON.parse(JSON.stringify(r));assert.doesNotThrow(()=>normalizeReport(copy,company));assert.doesNotThrow(()=>validateReportData(structuredClone(r)));
+});
+test('acepta el objeto sin envoltorio, o con texto alrededor, y rechaza lo que no es utilizable',()=>{
+ assert.equal(importClaudeReport('{"objective":"Solo objetivo"}',{templateKey:'general',company}).report.objective,'Solo objetivo');
+ assert.equal(importClaudeReport('Claro: {"informe":{"scope":"Alcance"}} listo',{templateKey:'general',company}).report.scope,'Alcance');
+ assert.throws(()=>importClaudeReport('sin json',{templateKey:'general',company}),/No encontré un JSON/);
+ assert.throws(()=>importClaudeReport('{"informe":{"objective":"x"}',{templateKey:'general',company}),/incompleto/);
+ assert.throws(()=>importClaudeReport('{"informe":{"status":"Emitido"}}',{templateKey:'general',company}),/no trae contenido/);
+ assert.throws(()=>importClaudeReport('[1,2]',{templateKey:'general',company}),/No encontré|estructura/);
+ assert.throws(()=>importClaudeReport('{"a":"'+'x'.repeat(importLimits.maxJson)+'"}',{templateKey:'general',company}),/demasiado largo/);
+ const long=importClaudeReport(JSON.stringify({objective:'y'.repeat(50000),customerEmail:'a'.repeat(900)}),{templateKey:'general',company}).report;assert.equal(long.objective.length,importLimits.maxText);assert.equal(long.customerEmail.length,importLimits.maxShort);
+});

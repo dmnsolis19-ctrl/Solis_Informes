@@ -16,8 +16,8 @@ export async function publicShare(req,env,url){
  if(!(await rateLimit(env,'public:'+req.headers.get('CF-Connecting-IP')+':'+share.token_hash,match[2]?10:100)))fail(429,'Demasiadas solicitudes. Intenta más tarde.');
  const obj=await env.BUCKET.get(share.object_key);if(!obj)fail(404,'Documento no disponible.');const report=await embedAssets(await obj.json(),env,share.workspace_id);
  if(match[2])return pdfResponse(report,env,url.origin,share.workspace_id);
- let html=await reportHtml(report,env,url.origin);const bar=`<div style="max-width:794px;margin:15px auto;padding:12px;font-family:Arial;font-size:12px;color:#416274">Documento compartido · Enlace con caducidad${env.BROWSER?` · <a href="${e(url.pathname)}/pdf" style="color:#0e9179">Descargar PDF</a>`:''}</div>`;html=html.replace('<body>','<body>'+bar);
- return new Response(html,{headers:{...baseHeaders,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+ let html=await reportHtml(report,env,url.origin);const bar=`<div style="max-width:794px;margin:15px auto;padding:12px;font-family:Arial;font-size:12px;color:#416274">Documento compartido · Enlace con caducidad${env.BROWSER?` · <a href="${e(url.pathname)}/pdf" style="color:#0e9179">Descargar PDF</a>`:''}</div>`;const live=Boolean(report.charts?.length);html=html.replace('<body>','<body>'+bar);if(live)html=html.replace('</body>','<script type="module" src="/js/chart-view.js"></script></body>');
+ return new Response(html,{headers:{...baseHeaders,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data:; "+(live?"script-src 'self'; ":'')+"frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
 }
 export async function documentRoutes(req,env,user,url){
  const path=url.pathname;
