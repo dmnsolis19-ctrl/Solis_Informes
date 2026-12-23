@@ -1,9 +1,16 @@
+# 3.24.0 · Visita guiada a terreno (fase 1 de Visita → Cotización) · 23 de diciembre de 2026
+
+- «Nueva visita»: levantamiento guiado en la tablet (cliente, trabajo, fotos con marcas, necesidad, datos con origen, lista RIC editable, resumen con confirmación firmada y propuesta en Borrador vinculada). Todo se guarda en la tablet y se puede continuar sin conexión.
+- Partidas «Por cotizar»: distintas de una partida gratuita, no se muestran como $0 y bloquean el paso a revisión, aprobación y emisión (cliente y servidor).
+- La propuesta creada desde una visita registra su origen en Borrador (`derivedFrom.via = 'visita'`); `deriveDocument` no cambia y exige origen aprobado o emitido como antes.
+- Los documentos ya emitidos y los informes antiguos no cambian. Sin migraciones. 373 pruebas automáticas y 53 pruebas de navegador superadas.
+
 # 3.23.0 · Gestión industrial completa · 19 de diciembre de 2026
 
 - 20 mejoras: horómetro (pronóstico y visitas), jerarquía de activos y criticidad, repuestos con movimientos, contratos y SLA, indicadores de confiabilidad con metas, gráficos con varias series, instrumentos y calibraciones, permisos de trabajo/LOTO, comparación de informes, importación de mediciones Excel/CSV, hora y ubicación de llegada/salida, Ruta de hoy, portal del cliente, resumen semanal por correo, exportación a Excel, guía de primeros pasos, panel de sincronización, búsqueda global.
 - Migraciones 0006 (portal del cliente) y 0007 (nuevos tipos de registro); `deploy.mjs` las aplica automáticamente.
 - Límites conocidos: la disponibilidad % no se calcula; MTBF y MTTR son aproximaciones desde los informes; la ubicación es opcional; el correo semanal requiere el correo opcional ya configurado.
-- 363 pruebas automáticas y 52 pruebas de navegador superadas.
+- 363 pruebas automáticas y 53 pruebas de navegador superadas.
 
 # 3.22.0 · Planner: «Ya se hizo» · 19 de diciembre de 2026
 

@@ -15,7 +15,7 @@ export function signaturePanel(r){
  const note=r.status==='Emitido'?'Informe emitido y sellado. Las firmas ya no pueden modificarse; crea una nueva revisión para cambiar el contenido.':clientSigned(r)?'El cliente ya firmó. No se admiten más cambios de firma; solo falta emitir el documento o crear una nueva revisión.':r.status==='Aprobado'?'Recoge primero la firma del técnico y luego la del cliente. Al firmar el cliente, el informe queda protegido contra cambios.':'Las firmas se capturan cuando el informe está Aprobado, antes de emitirlo.';
  return `<section class="signature-panel"><h3>Firmas</h3><div class="signature-grid">${card(r,'technician')}${card(r,'client')}</div><p class="muted">${e(note)}</p></section>`;
 }
-function bindPad(canvas){
+export function bindPad(canvas){
  const ctx=canvas.getContext('2d');let drawing=false;canvas.dataset.drawn='';
  const point=ev=>{const box=canvas.getBoundingClientRect();return [(ev.clientX-box.left)*canvas.width/box.width,(ev.clientY-box.top)*canvas.height/box.height];};
  canvas.addEventListener('pointerdown',ev=>{drawing=true;canvas.setPointerCapture?.(ev.pointerId);ctx.beginPath();ctx.moveTo(...point(ev));ctx.lineWidth=3;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#173b50';});

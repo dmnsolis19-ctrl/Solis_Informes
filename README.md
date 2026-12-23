@@ -1,10 +1,14 @@
-# SOLIS Field Pro 3.23.0
+# SOLIS Field Pro 3.24.0
 
 Plataforma para informes técnicos, diagnósticos, evaluaciones de terreno, propuestas y seguimiento de intervenciones. Conserva el trabajo local y sincroniza con Cloudflare al recuperar conexión, con la aplicación abierta.
 
-**Si ya está publicada, empieza por [ACTUALIZAR_v3.23.0.md](ACTUALIZAR_v3.23.0.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
+**Si ya está publicada, empieza por [ACTUALIZAR_v3.24.0.md](ACTUALIZAR_v3.24.0.md). Conserva tu `wrangler.jsonc` actual.** El ZIP de actualización lo excluye para proteger tu Worker y los identificadores de D1/R2.
 
 Para una instalación nueva, copia `wrangler.example.jsonc` como `wrangler.jsonc` y sigue [docs/GITHUB_CLOUDFLARE.md](docs/GITHUB_CLOUDFLARE.md).
+
+## Novedades 3.24.0
+
+**Visita a terreno → Cotización (fase 1).** Botón «Nueva visita» en la Vista general: cliente, tipo de trabajo (circuito de iluminación, tablero nuevo o derivación), fotos con marcas, lo que pidió el cliente, preguntas con origen del dato (medido, informado, estimado, por verificar), lista de apoyo RIC editable (sin textos de norma), resumen que el cliente confirma con firma y propuesta en Borrador vinculada. Las partidas **«Por cotizar»** se distinguen de las gratuitas, no se muestran como $0 y bloquean la revisión, la aprobación y la emisión. Sin migraciones.
 
 ## Novedades 3.23.0
 

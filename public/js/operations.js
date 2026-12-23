@@ -1,4 +1,5 @@
 import {uid,localDate,newReport,normalizeReport,validateReport,templates} from './domain.js';
+import {normalizeFieldVisit,answerRows,pendingItems,formatAnswer,pickedPhotos,jobType} from './visit-types.js';
 export const operationKinds=['tasks','workOrders','manuals','alertRules','parts','contracts','instruments'];
 export const roles={admin:'Administrador',technician:'Técnico',editor:'Técnico (anterior)',supervisor:'Supervisor',approver:'Aprobador',client:'Cliente'};
 export const operationFields={
@@ -50,3 +51,17 @@ export function tasksFromReport(r){return [...(r.findings||[]).filter(f=>f.statu
 export function deriveDocument(source,type,company,folio){if(!['Aprobado','Emitido'].includes(source.status))throw new Error('El documento de origen debe estar aprobado o emitido.');if(type==='proposal'){const r=newReport('proposal',company,folio);Object.assign(r,{customerRef:source.customerRef,siteRef:source.siteRef,equipmentRef:source.equipmentRef,customerCompany:source.customerCompany,customerName:source.customerName,customerEmail:source.customerEmail,customerPhone:source.customerPhone,site:source.site,equipment:structuredClone(source.equipment),scope:source.recommendations||source.scope,objective:'Proponer una intervención a partir del diagnóstico '+source.folio,initialCondition:source.conclusions,derivedFrom:{id:source.id,folio:source.folio,revision:source.revision,status:source.status}});return r;}const out=newOperation('workOrders',source.companyId);Object.assign(out,{name:`${type==='plan'?'Plan de mantenimiento':'Orden de trabajo'} · ${source.folio}`,type:type==='plan'?'Plan de mantenimiento':'Orden de trabajo',customerId:source.customerRef,siteId:source.siteRef,equipmentId:source.equipmentRef,reportId:source.id,scope:source.recommendations||source.scope,notes:'Planificación derivada de '+source.folio+' Rev. '+source.revision+'. No acredita trabajos ejecutados.'});return out;}
 export function searchKnowledge(manuals,question,limit=5){const words=[...new Set(canonical(question).split(/\W+/).filter(w=>w.length>2))];if(!words.length)return [];return manuals.filter(m=>m.status==='Autorizado').flatMap(m=>m.content.split(/\n\s*\n/).filter(Boolean).map((chunk,i)=>({id:m.id+':'+(m.revision||'0')+':'+i,manualId:m.id,title:m.name,revision:m.revision,source:m.source,excerpt:chunk.slice(0,2200),score:words.reduce((n,w)=>n+(canonical(chunk).includes(w)?1:0),0)}))).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,limit);}
 export function canCompany(user,id){return !user||user.role==='admin'||user.companyIds?.includes('*')||user.companyIds?.includes(id);}
+
+/** Visita guiada → propuesta en Borrador, con el vínculo registrado. Vía propia: deriveDocument sigue exigiendo origen aprobado o emitido. */
+export function proposalFromSurvey(survey,company,folio){
+ const v=normalizeFieldVisit(survey.fieldVisit);if(survey.template!=='survey'||!v)throw new Error('Esta visita no se puede convertir en propuesta.');if(survey.status!=='Borrador')throw new Error('Devuelve la visita a Borrador para crear la propuesta.');
+ const r=newReport('proposal',company,folio),rows=answerRows(v),known=rows.flatMap(g=>g.items.filter(i=>i.known).map(i=>`- ${i.label}: ${formatAnswer(i)}${i.estimated?' (estimado)':''}${i.origin==='medido'?' (medido)':''}`)),pend=pendingItems(v);
+ Object.assign(r,{customerRef:survey.customerRef,siteRef:survey.siteRef,equipmentRef:survey.equipmentRef,customerCompany:survey.customerCompany,customerName:survey.customerName,customerEmail:survey.customerEmail,customerPhone:survey.customerPhone,customerId:survey.customerId,site:survey.site,
+  title:'Propuesta · '+(v.jobTypes.map(id=>jobType(id)?.short||id).join(' y ')||'visita a terreno'),objective:'Dar respuesta a lo conversado en la visita a terreno del '+survey.serviceDate+'.',
+  initialCondition:v.needs.trim(),scope:[v.needs.trim(),known.length?'Datos levantados en terreno:\n'+known.join('\n'):''].filter(Boolean).join('\n\n'),
+  observations:pend.length?'Por verificar antes de cerrar la cotización:\n'+pend.map(x=>'- '+x).join('\n'):'',
+  derivedFrom:{id:survey.id,folio:survey.folio,revision:survey.revision||0,status:'Borrador',via:'visita'}});
+ r.photos=pickedPhotos(survey,v).slice(0,24).map(p=>({...structuredClone(p),id:uid()}));
+ r.proposalItems=v.jobTypes.map(id=>({id:uid(),description:jobType(id)?.label||id,quantity:'1',unit:'gl',price:'',code:'',priceDate:'',pending:'1'}));
+ return r;
+}

@@ -1881,3 +1881,78 @@ test('«Ya se hizo» deja la hora y la ubicación de llegada cuando se inicia un
   assert.ok(v.arrivalAt); assert.match(v.arrivalGeo, /^-22\.90\d+,-68\.2\d*,\d+$/);
   assert.deepEqual(page.errors, []); await context.close();
 });
+
+// ---- 3.24.0 · Visita guiada a terreno ----
+test('visita guiada: 8 fotos y 2 marcas sin conexión, cierro la app, sigo, el cliente confirma y sale la propuesta con partidas por cotizar', async () => {
+  const {context, page} = await newPage({viewport: {width: 1024, height: 768}});
+  await openApp(page); await createCompany(page); await goto(page, 'Vista general');
+  await page.evaluate(() => navigator.serviceWorker.ready); await page.reload({waitUntil: 'networkidle'});
+  await context.setOffline(true);
+  const b64 = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 640; c.height = 480; const g = c.getContext('2d'); g.fillStyle = '#7a8'; g.fillRect(0, 0, 640, 480); return c.toDataURL('image/png').split(',')[1]; });
+  const images = Array.from({length: 8}, (_, i) => ({name: `foto${i + 1}.png`, mimeType: 'image/png', buffer: Buffer.from(b64, 'base64')}));
+  await page.getByRole('button', {name: 'Nueva visita', exact: true}).click();
+  await page.fill('#visit-new-name', 'Cliente Ficticio Ltda.'); await page.fill('#visit-new-phone', '+56 9 1111 2222');
+  await page.getByRole('button', {name: 'Empezar visita'}).click();
+  await page.locator('.visit-card h3', {hasText: '¿Con quién estás?'}).waitFor();
+  await page.getByRole('button', {name: 'Siguiente'}).click();
+  await page.getByRole('button', {name: /Circuito de iluminación/}).click();
+  await page.getByRole('button', {name: /Tablero nuevo o derivación/}).click();
+  await page.getByRole('button', {name: 'Siguiente'}).click();
+  await page.locator('input[data-visit-photos][multiple]').setInputFiles(images);
+  await eventually(async () => assert.equal(await page.locator('.visit-photo').count(), 8), {timeout: 30000});
+  for (let n = 0; n < 2; n++) {
+    await page.locator('.visit-photo').nth(0).getByRole('button', {name: 'Marcar'}).click();
+    const editor = page.locator('#annotation-editor'); await editor.waitFor();
+    const box = await page.locator('#annotation-canvas').boundingBox();
+    await editor.getByRole('button', {name: 'Flecha', exact: true}).click();
+    await page.mouse.move(box.x + box.width * .1, box.y + box.height * .1); await page.mouse.down(); await page.mouse.move(box.x + box.width * .5, box.y + box.height * .5, {steps: 6}); await page.mouse.up();
+    await page.fill('#annotation-caption', 'Punto de conexión ' + (n + 1));
+    await page.getByRole('button', {name: 'Guardar copia anotada'}).click();
+    await page.locator('#toast.visible', {hasText: 'Copia anotada añadida'}).waitFor();
+    await page.waitForTimeout(300);
+  }
+  await page.getByRole('button', {name: 'Siguiente'}).click();
+  await page.fill('textarea[data-visit="needs"]', 'Cotización para circuito de iluminación y derivación a tablero nuevo según RIC.');
+  await page.getByRole('button', {name: 'Siguiente'}).click();
+  await page.locator('.visit-q', {hasText: 'Ubicación'}).first().getByRole('button', {name: 'Interior'}).click();
+  await page.fill('input[data-visit="answer:ilu.cantidad"]', '12');
+  await page.locator('.visit-q', {hasText: 'Cantidad de luminarias'}).getByRole('button', {name: 'Estimado'}).click();
+  await page.locator('.visit-q', {hasText: 'Altura de montaje'}).getByRole('button', {name: /No lo sé/}).click();
+  assert.ok(await page.locator('.visit-ric').count() >= 6);
+  await page.waitForTimeout(700);
+  // «Cierro la app y la abro»: recarga completa, sigue sin conexión.
+  await page.reload();
+  await page.getByRole('button', {name: /Cliente Ficticio Ltda\./}).waitFor();
+  await page.locator('.visit-open').first().click();
+  await page.locator('#visit-root').waitFor();
+  await page.getByRole('button', {name: /Datos/}).first().click();
+  assert.equal(await page.locator('input[data-visit="answer:ilu.cantidad"]').inputValue(), '12');
+  await page.getByRole('button', {name: /Qué necesita/}).click();
+  assert.match(await page.locator('textarea[data-visit="needs"]').inputValue(), /derivación a tablero nuevo/);
+  const saved = await page.evaluate(async () => { const r = (await (await import('/js/store.js')).all('reports')).find(x => x.fieldVisit); return {photos: r.photos.length, jobs: r.fieldVisit.jobTypes, origin: r.fieldVisit.answers['ilu.cantidad'].origin, unknown: r.fieldVisit.answers['ilu.altura'].origin}; });
+  assert.deepEqual(saved, {photos: 10, jobs: ['iluminacion', 'tablero'], origin: 'estimado', unknown: 'verificar'});
+  await page.getByRole('button', {name: /Resumen/}).first().click();
+  await page.locator('.visit-table tr.unknown', {hasText: 'Altura de montaje'}).waitFor();
+  assert.equal(await page.locator('.origin.estimado').count(), 1);
+  await page.getByRole('button', {name: 'Confirmar con el cliente'}).click();
+  await page.fill('#visit-confirm-name', 'María Prueba');
+  const pad = await page.locator('#visit-sign').boundingBox();
+  await page.mouse.move(pad.x + 40, pad.y + 40); await page.mouse.down(); await page.mouse.move(pad.x + 200, pad.y + 100, {steps: 8}); await page.mouse.up();
+  await page.getByRole('button', {name: 'Confirmar', exact: true}).click();
+  await page.locator('.visit-ok', {hasText: 'Confirmado por María Prueba'}).waitFor();
+  await page.fill('textarea[data-visit="needs"]', 'x').catch(() => {});
+  await page.getByRole('button', {name: /Propuesta/}).first().click();
+  await page.getByRole('button', {name: 'Crear propuesta'}).click();
+  await page.locator('.proposal-total').waitFor();
+  assert.equal(await page.locator('.repeat-card', {hasText: 'Por cotizar'}).count(), 2);
+  await page.getByText(/partidas están por cotizar/).waitFor();
+  const proposal = await page.evaluate(async () => { const r = (await (await import('/js/store.js')).all('reports')).find(x => x.template === 'proposal'); return {status: r.status, via: r.derivedFrom.via, from: r.derivedFrom.status, photos: r.photos.length, pending: r.proposalItems.map(i => i.pending + '|' + i.price), customer: r.customerCompany, scope: r.scope}; });
+  assert.deepEqual(proposal.pending, ['1|', '1|']); assert.equal(proposal.status, 'Borrador'); assert.equal(proposal.via, 'visita'); assert.equal(proposal.from, 'Borrador'); assert.equal(proposal.photos, 10);
+  assert.equal(proposal.customer, 'Cliente Ficticio Ltda.'); assert.match(proposal.scope, /Cantidad de luminarias: 12 un \(estimado\)/);
+  assert.doesNotMatch(proposal.scope, /Altura de montaje/);
+  await page.locator('button', {hasText: 'Vista previa'}).first().click();
+  const frame = page.frameLocator('#report-preview'); await frame.locator('.doc-totals').waitFor();
+  const doc = await frame.locator('body').innerText();
+  assert.match(doc, /Por cotizar/); assert.doesNotMatch(doc, /\$\s?0\b/); assert.match(doc, /no incluye 2 partidas por cotizar/);
+  assert.deepEqual(page.errors, []); await context.close();
+});
