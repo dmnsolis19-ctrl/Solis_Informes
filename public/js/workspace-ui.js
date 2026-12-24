@@ -2,7 +2,7 @@ import {favoriteButton} from './productivity.js';
 import {injectTemplateDesigner,collectTemplateDesigner} from './enterprise-ui.js';
 import {escapeHtml as e,uid,templates,fmtDate} from './domain.js';
 import {catalogFields,newCatalog,normalizeCatalog,sectionDefinitions,requiredFields,equipmentHistory} from './catalogs.js';
-const labels={tasks:'Acciones',workOrders:'Órdenes',manuals:'Documentos',alertRules:'Reglas',parts:'Repuestos',contracts:'Contratos',instruments:'Instrumentos',customers:'Clientes',sites:'Instalaciones',equipment:'Equipos',reportTemplates:'Plantillas propias'};
+const labels={tasks:'Acciones',workOrders:'Órdenes',manuals:'Documentos',alertRules:'Reglas',parts:'Repuestos',contracts:'Contratos',instruments:'Instrumentos',priceItems:'Lista de precios',customers:'Clientes',sites:'Instalaciones',equipment:'Equipos',reportTemplates:'Plantillas propias'};
 const singular={customers:'cliente',sites:'instalación',equipment:'equipo',reportTemplates:'plantilla'};
 let editing=null;
 const scoped=(state,kind)=>state[kind].filter(r=>r.companyId===state.companyId);

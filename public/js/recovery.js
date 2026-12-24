@@ -1,7 +1,7 @@
 import {entityKinds, normalizeCatalog, validateTemplateSnapshot} from './catalogs.js';
 import {normalizeReport, dataForSync, newCompany, safeImage} from './domain.js';
 
-export const entityLabels = {companies:'Empresas',customers:'Clientes',sites:'Instalaciones',equipment:'Equipos',reportTemplates:'Plantillas',reports:'Informes',tasks:'Acciones',workOrders:'Órdenes y planes',manuals:'Manuales',alertRules:'Reglas de alertas',parts:'Repuestos',contracts:'Contratos',instruments:'Instrumentos'};
+export const entityLabels = {companies:'Empresas',customers:'Clientes',sites:'Instalaciones',equipment:'Equipos',reportTemplates:'Plantillas',reports:'Informes',tasks:'Acciones',workOrders:'Órdenes y planes',manuals:'Manuales',alertRules:'Reglas de alertas',parts:'Repuestos',contracts:'Contratos',instruments:'Instrumentos',priceItems:'Lista de precios'};
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 const listFields = ['photos','checklist','measurements','assets','actions','proposalItems','history','findings','customSections','attachments','sourceReferences'];
 
@@ -101,7 +101,7 @@ export function planImport(backup, current) {
 export function canSyncEntity(user,kind,row) {
  if (!user || user.role === 'client') return false;
  const companyId=kind === 'companies' ? row.id : row.companyId;
- return (user.role === 'admin' || user.companyIds?.includes('*') || user.companyIds?.includes(companyId)) && (!['companies','reportTemplates','manuals','alertRules','contracts','instruments'].includes(kind) || ['admin','supervisor'].includes(user.role));
+ return (user.role === 'admin' || user.companyIds?.includes('*') || user.companyIds?.includes(companyId)) && (!['companies','reportTemplates','manuals','alertRules','contracts','instruments','priceItems'].includes(kind) || ['admin','supervisor'].includes(user.role));
 }
 
 export function pendingChanges(snapshot, user, issues = []) {

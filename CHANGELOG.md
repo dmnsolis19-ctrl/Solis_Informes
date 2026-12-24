@@ -1,9 +1,24 @@
+# 3.25.0 · Visita → Cotización completa: lista de precios, borrador con IA y audio · 24 de diciembre de 2026
+
+- **Lista de precios** por empresa (nuevo tipo de registro `priceItems`, migración 0008): importación desde Excel/CSV con vista previa, aviso de precios de más de 60 días, costo y proveedor solo internos (no salen en PDF, enlace público, portal ni IA; los técnicos los reciben vacíos).
+- Propuestas: «Agregar desde mi lista de precios»; el precio y la fecha se copian al agregar la partida.
+- **Borrador de cotización** en la visita (`/api/ai/quote`, solo Workers AI): alcance, exclusiones, partidas y preguntas, con aceptar/editar/descartar. La IA nunca escribe precios (se buscan por código en la lista; código desconocido → «Por cotizar»), no dimensiona ni declara cumplimiento de normas, y todo se valida igual en servidor y cliente. Límite diario `AI_QUOTE_DAILY_LIMIT`. Ruta «Armar con Claude» sin costo.
+- Sin conexión la IA queda pedida y se pide confirmación al volver la señal. **Notas de voz** de hasta 3 minutos con transcripción revisable (Workers AI) y elección de conservar o borrar el audio.
+- Pruebas automáticas y de navegador ampliadas.
+
+# 3.24.0 · Visita guiada a terreno (fase 1 de Visita → Cotización) · 23 de diciembre de 2026
+
+- «Nueva visita»: levantamiento guiado en la tablet (cliente, trabajo, fotos con marcas, necesidad, datos con origen, lista RIC editable, resumen con confirmación firmada y propuesta en Borrador vinculada). Todo se guarda en la tablet y se puede continuar sin conexión.
+- Partidas «Por cotizar»: distintas de una partida gratuita, no se muestran como $0 y bloquean el paso a revisión, aprobación y emisión (cliente y servidor).
+- La propuesta creada desde una visita registra su origen en Borrador (`derivedFrom.via = 'visita'`); `deriveDocument` no cambia y exige origen aprobado o emitido como antes.
+- Los documentos ya emitidos y los informes antiguos no cambian. Sin migraciones. 373 pruebas automáticas y 53 pruebas de navegador superadas.
+
 # 3.23.0 · Gestión industrial completa · 19 de diciembre de 2026
 
 - 20 mejoras: horómetro (pronóstico y visitas), jerarquía de activos y criticidad, repuestos con movimientos, contratos y SLA, indicadores de confiabilidad con metas, gráficos con varias series, instrumentos y calibraciones, permisos de trabajo/LOTO, comparación de informes, importación de mediciones Excel/CSV, hora y ubicación de llegada/salida, Ruta de hoy, portal del cliente, resumen semanal por correo, exportación a Excel, guía de primeros pasos, panel de sincronización, búsqueda global.
 - Migraciones 0006 (portal del cliente) y 0007 (nuevos tipos de registro); `deploy.mjs` las aplica automáticamente.
 - Límites conocidos: la disponibilidad % no se calcula; MTBF y MTTR son aproximaciones desde los informes; la ubicación es opcional; el correo semanal requiere el correo opcional ya configurado.
-- 363 pruebas automáticas y 52 pruebas de navegador superadas.
+- 363 pruebas automáticas y 53 pruebas de navegador superadas.
 
 # 3.22.0 · Planner: «Ya se hizo» · 19 de diciembre de 2026
 

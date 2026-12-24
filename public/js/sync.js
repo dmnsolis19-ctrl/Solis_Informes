@@ -4,7 +4,7 @@ import * as store from './store.js';
 import {dataForSync,uid} from './domain.js';
 export const syncState={status:'local',message:'Guardado en este dispositivo',configured:false,user:null,capabilities:{},lastSync:null,serverReachable:false,checkedAt:null};
 let running=null,timer,notify=()=>{},failures=0;const uploadedAssets=new Map();
-const syncOrder=['companies','customers','sites','equipment','reportTemplates','manuals','alertRules','parts','contracts','instruments','reports','tasks','workOrders'];
+const syncOrder=['companies','customers','sites','equipment','reportTemplates','manuals','alertRules','parts','contracts','instruments','priceItems','reports','tasks','workOrders'];
 export function subscribeSync(fn){notify=fn;}
 function update(values){Object.assign(syncState,values);notify(syncState);}
 export async function api(path,body,method=body===undefined?'GET':'POST'){
