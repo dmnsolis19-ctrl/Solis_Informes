@@ -216,3 +216,7 @@ html body .document-summary .text-btn{font-size:12.5px}
 .btn.danger-ghost{border:1px solid transparent;background:transparent;color:var(--red)}
 @media(max-width:600px){.visit-card{padding:14px}.visit-step span{display:none}.visit-photos{grid-template-columns:1fr}}
 @media(max-width:980px){.visit-nav{bottom:calc(68px + env(safe-area-inset-bottom));z-index:20}.visit{padding-bottom:12px}}
+.price-results{display:grid;gap:8px;max-height:50vh;overflow:auto;margin:10px 0}.price-hit{display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:56px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface,#fff);color:var(--text);text-align:left}.price-hit small{display:block;color:var(--muted)}.price-hit i{font-style:normal;font-weight:600;white-space:nowrap}.price-hit em{display:block;font-style:normal;font-weight:400;margin-top:2px}
+.visit-draft-block{border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0;display:grid;gap:8px}.visit-draft-block.ok{border-color:var(--teal);background:rgba(14,145,121,.06)}.visit-draft-block.off{opacity:.55}.visit-draft-block textarea{width:100%}
+.visit-banner{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:12px 14px;border:1px solid var(--teal);background:rgba(14,145,121,.08);border-radius:12px;margin:10px 0}
+.visit-audio audio{width:100%;max-width:420px}.visit-actions .btn{flex:1 1 auto}

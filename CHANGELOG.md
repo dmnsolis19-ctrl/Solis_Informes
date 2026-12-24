@@ -1,3 +1,11 @@
+# 3.25.0 · Visita → Cotización completa: lista de precios, borrador con IA y audio · 24 de diciembre de 2026
+
+- **Lista de precios** por empresa (nuevo tipo de registro `priceItems`, migración 0008): importación desde Excel/CSV con vista previa, aviso de precios de más de 60 días, costo y proveedor solo internos (no salen en PDF, enlace público, portal ni IA; los técnicos los reciben vacíos).
+- Propuestas: «Agregar desde mi lista de precios»; el precio y la fecha se copian al agregar la partida.
+- **Borrador de cotización** en la visita (`/api/ai/quote`, solo Workers AI): alcance, exclusiones, partidas y preguntas, con aceptar/editar/descartar. La IA nunca escribe precios (se buscan por código en la lista; código desconocido → «Por cotizar»), no dimensiona ni declara cumplimiento de normas, y todo se valida igual en servidor y cliente. Límite diario `AI_QUOTE_DAILY_LIMIT`. Ruta «Armar con Claude» sin costo.
+- Sin conexión la IA queda pedida y se pide confirmación al volver la señal. **Notas de voz** de hasta 3 minutos con transcripción revisable (Workers AI) y elección de conservar o borrar el audio.
+- Pruebas automáticas y de navegador ampliadas.
+
 # 3.24.0 · Visita guiada a terreno (fase 1 de Visita → Cotización) · 23 de diciembre de 2026
 
 - «Nueva visita»: levantamiento guiado en la tablet (cliente, trabajo, fotos con marcas, necesidad, datos con origen, lista RIC editable, resumen con confirmación firmada y propuesta en Borrador vinculada). Todo se guarda en la tablet y se puede continuar sin conexión.

@@ -1,11 +1,12 @@
 // Pantallas de gestión industrial: confiabilidad, horómetro, repuestos, instrumentos, contratos, comparación, ruta del día,
 // importación y exportación a Excel, primeros pasos y estado de sincronización.
-import {escapeHtml as e,fmtDate,localDate,uid} from './domain.js';
+import {escapeHtml as e,fmtDate,localDate,uid,money} from './domain.js';
 import {syncState,api} from './sync.js';
 import {newCatalog} from './catalogs.js';
 import * as I from './insights.js';
 import {writeXlsx,rowsFromFile,measurementsFromRows} from './xlsx.js';
 import {complianceStats} from './planner.js';
+import {priceAge,isStale} from './pricing.js';
 const mine=(state,k)=>(state[k]||[]).filter(x=>x.companyId===state.companyId&&!x._sync?.deleted);
 const pill=(text,tone='neutral')=>`<span class="pill ${tone}">${e(text)}</span>`;
 const company=state=>(state.companies||[]).find(c=>c.id===state.companyId)||{};
@@ -71,13 +72,14 @@ export function reliabilityView(state){
 export function operationBadge(kind,r,state){
  const today=localDate();
  if(kind==='parts'){const low=I.lowParts([r]).length>0;return `${pill(`${r.stock||0} ${r.unit||'un'}`,low?'red':'green')}${r.minStock?` <small>mínimo ${e(r.minStock)}</small>`:''}${low?' '+pill('Reponer','red'):''}`;}
+ if(kind==='priceItems'){const age=priceAge(r.priceDate,today),stale=isStale(r.priceDate,today);return `${pill(money(Number(r.price)||0,state.companies?.find(c=>c.id===state.companyId)?.currency||'CLP'),'green')} <small>${e(r.code)} · ${e(r.unit||'un')}${r.priceDate?` · precio del ${e(fmtDate(r.priceDate))}`:''}</small>${stale?' '+pill(`Precio de hace ${age} días`,'amber'):''}${r.status==='Inactivo'?' '+pill('Inactivo','neutral'):''}`;}
  if(kind==='instruments'){const s=I.calibrationState(r,today);return `${pill(s.state,stateTone[s.state]||'neutral')}${r.calibrationDue?` <small>hasta ${e(fmtDate(r.calibrationDue))}</small>`:''}`;}
  if(kind==='contracts'){const s=I.contractStatus(r,mine(state,'reports'),visitsOf(state),today),cust=(state.customers||[]).find(c=>c.id===r.customerId);return `${pill(s.state,stateTone[s.state]||'neutral')} <small>${e(cust?.name||'')}${s.committed?` · ${s.delivered} de ${s.committed} visitas del año`:''}${s.responseHours?` · respuesta ${s.responseHours} h`:''}${s.daysLeft!==null&&s.daysLeft>=0?` · vence en ${s.daysLeft} días`:''}</small>`;}
  if(kind==='workOrders'&&(r.arrivalAt||r.departureAt))return `<small>${r.arrivalAt?`Llegada ${e(clock(r.arrivalAt))}${r.arrivalGeo?` · <a href="${e(mapUrl(r.arrivalGeo))}" target="_blank" rel="noopener noreferrer">ver ubicación</a>`:''}`:''}${r.departureAt?` · Salida ${e(clock(r.departureAt))}`:''}</small>`;
  return '';
 }
 export const operationExtraButtons=(kind,r)=>kind==='parts'?`<button class="btn secondary small" data-action="part-move" data-id="${e(r.id)}">Registrar movimiento</button>`:'';
-export const operationSubtitle=kind=>({parts:'Existencias, mínimos y consumo. El stock baja al registrar una salida y avisa cuando hay que reponer.',contracts:'Vigencia, visitas comprometidas y tiempo de respuesta por cliente. Avisa antes de que venza.',instruments:'Calibración de cada instrumento. Avisa antes del vencimiento y queda anotado en los informes.'})[kind]||'';
+export const operationSubtitle=kind=>({parts:'Existencias, mínimos y consumo. El stock baja al registrar una salida y avisa cuando hay que reponer.',contracts:'Vigencia, visitas comprometidas y tiempo de respuesta por cliente. Avisa antes de que venza.',priceItems:'Precios de venta que se copian a las propuestas. El costo y el proveedor son internos: nunca salen en el PDF ni en la propuesta. Avisa si un precio tiene más de 60 días.',instruments:'Calibración de cada instrumento. Avisa antes del vencimiento y queda anotado en los informes.'})[kind]||'';
 
 // ---------- Planner: ruta del día y horómetro ----------
 const CHECK_KEY='solis.routeChecks';

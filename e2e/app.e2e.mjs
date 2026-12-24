@@ -1882,7 +1882,7 @@ test('«Ya se hizo» deja la hora y la ubicación de llegada cuando se inicia un
   assert.deepEqual(page.errors, []); await context.close();
 });
 
-// ---- 3.24.0 · Visita guiada a terreno ----
+// ---- 3.24.0–3.25.0 · Visita guiada a terreno ----
 test('visita guiada: 8 fotos y 2 marcas sin conexión, cierro la app, sigo, el cliente confirma y sale la propuesta con partidas por cotizar', async () => {
   const {context, page} = await newPage({viewport: {width: 1024, height: 768}});
   await openApp(page); await createCompany(page); await goto(page, 'Vista general');
@@ -1954,5 +1954,83 @@ test('visita guiada: 8 fotos y 2 marcas sin conexión, cierro la app, sigo, el c
   const frame = page.frameLocator('#report-preview'); await frame.locator('.doc-totals').waitFor();
   const doc = await frame.locator('body').innerText();
   assert.match(doc, /Por cotizar/); assert.doesNotMatch(doc, /\$\s?0\b/); assert.match(doc, /no incluye 2 partidas por cotizar/);
+  assert.deepEqual(page.errors, []); await context.close();
+});
+
+test('lista de precios + borrador con IA + audio: importo precios, la IA propone sin precios, acepto y la propuesta toma el precio de la lista', async () => {
+  const {context, page} = await newPage({viewport: {width: 1100, height: 800}});
+  await mockServer(page); await openApp(page); await createCompany(page);
+  await asUser(page, {id: 'u-adm', role: 'admin', email: 'adm@e.test', companyIds: ['*']});
+  await goto(page, 'Lista de precios');
+  const today = new Date().toISOString().slice(0, 10), old = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
+  const csv = `Código;Descripción;Unidad;Categoría;Costo;Precio de venta;Proveedor;Fecha del precio\nLUM-10;Luminaria LED panel 40 W ficticia;un;Material;12.000;24.990;Proveedor Ficticio;${today}\nCAB-01;Cable ficticio por metro;m;Material;300;890;Proveedor Ficticio;${old}\nHH-01;Hora de electricista ficticia;hh;Mano de obra;8.000;18.000;;${today}\n;Sin código;un;Material;1;2;;\n`;
+  await page.locator('#price-file').setInputFiles({name: 'precios.csv', mimeType: 'text/csv', buffer: Buffer.from(csv)});
+  await page.locator('.modal, dialog, #modal-root').getByText(/3<\/b> nuevos|3 nuevos/).first().waitFor().catch(() => {});
+  await page.getByRole('button', {name: /Guardar 3 precios/}).click();
+  await page.locator('#toast.visible', {hasText: '3 precios guardados'}).waitFor();
+  await page.getByText('Precio de hace 90 días').waitFor();
+  // Visita
+  await goto(page, 'Vista general');
+  await page.getByRole('button', {name: 'Nueva visita', exact: true}).click();
+  await page.fill('#visit-new-name', 'Cliente Ficticio Ltda.'); await page.fill('#visit-new-phone', '+56 9 1111 2222');
+  await page.getByRole('button', {name: 'Empezar visita'}).click();
+  await page.locator('.visit-card h3', {hasText: '¿Con quién estás?'}).waitFor();
+  await page.getByRole('button', {name: 'Siguiente'}).click();
+  await page.getByRole('button', {name: /Circuito de iluminación/}).click();
+  await page.getByRole('button', {name: 'Siguiente'}).click();
+  await page.getByRole('button', {name: 'Siguiente'}).click(); // fotos
+  // Audio: se carga un archivo, se transcribe cuando el usuario lo pide y se decide conservar o borrar
+  await page.route('**/api/transcribe', route => route.fulfill({contentType: 'application/json', body: JSON.stringify({text: 'Quieren doce luminarias en la bodega.'})}));
+  await page.locator('input[data-visit-audio]').setInputFiles({name: 'nota.webm', mimeType: 'audio/webm', buffer: Buffer.from('audio-ficticio')});
+  await page.getByRole('button', {name: 'Transcribir', exact: true}).click();
+  await page.locator('textarea[data-visit^="atext:"]').waitFor();
+  assert.match(await page.locator('textarea[data-visit^="atext:"]').inputValue(), /doce luminarias/);
+  assert.equal(await page.locator('textarea[data-visit="needs"]').inputValue(), '', 'el texto no pasa solo: el usuario lo revisa antes');
+  await page.getByRole('button', {name: 'Agregar al texto de la necesidad'}).click();
+  await eventually(async () => assert.match(await page.locator('textarea[data-visit="needs"]').inputValue(), /doce luminarias/));
+  await page.getByText('¿Qué hago con el audio?').waitFor();
+  await page.getByRole('button', {name: 'Borrarlo'}).click();
+  await page.getByText('Audio borrado; queda el texto.').waitFor();
+  assert.equal(await page.locator('audio').count(), 0);
+  // Borrador con IA (sin conexión se pide y queda anotado)
+  await page.getByRole('button', {name: 'Siguiente'}).click(); await page.getByRole('button', {name: /Borrador/}).first().click();
+  let sent = null;
+  await page.route('**/api/ai/quote', route => { sent = route.request().postDataJSON(); route.fulfill({contentType: 'application/json', body: JSON.stringify({engine: 'cloudflare', requiresReview: true, warnings: [], photoNotes: {}, draft: {scope: 'Instalar luminarias nuevas en la bodega.', exclusions: 'No incluye obras civiles.', items: [{description: 'Luminaria LED panel', quantity: '12', unit: 'un', code: 'LUM-10', price: 1}, {description: 'Canalización a definir', quantity: '', unit: 'm', code: 'NO-EXISTE'}, {description: 'Cable de 2.5 mm2', quantity: '30', unit: 'm', code: 'CAB-01'}], questions: ['¿Cuál es la altura de montaje?']}})}); });
+  await context.setOffline(true);
+  await page.getByRole('button', {name: 'Se generará cuando haya conexión'}).click();
+  await page.getByRole('button', {name: /Pedido: se generará cuando haya conexión/}).waitFor();
+  assert.equal(sent, null, 'sin conexión no se gasta IA');
+  await context.setOffline(false);
+  await page.getByText('Volvió la conexión.').waitFor();
+  assert.equal(sent, null, 'al volver la conexión no se gasta IA sin confirmar');
+  await page.getByRole('button', {name: 'Generar ahora'}).click();
+  await page.locator('.visit-draft-block').first().waitFor();
+  await page.getByRole('button', {name: /Armar con Claude/}).click();
+  assert.match(await page.locator('#claude-brief').inputValue(), /no confiable[\s\S]*LUM-10/);
+  assert.doesNotMatch(await page.locator('#claude-brief').inputValue(), /24990|12000|Proveedor Ficticio/);
+  await page.fill('#claude-reply', 'Listo:\n```json\n{"scope":"Alcance de Claude.","items":[{"description":"Hora de trabajo","quantity":"8","unit":"hh","code":"HH-01"}],"questions":[]}\n```');
+  await page.getByRole('button', {name: 'Usar la respuesta'}).click();
+  await page.getByText('Origen: Claude').waitFor();
+  assert.equal(await page.locator('.visit-draft-block').count(), 2);
+  await page.getByRole('button', {name: 'Generar de nuevo con IA'}).count();
+  await page.getByRole('button', {name: /Generar borrador con IA|Generar de nuevo/}).click();
+  await page.getByText('Origen: IA de Cloudflare').waitFor();
+  assert.ok(sent.input.codes.length === 3 && !JSON.stringify(sent).match(/24990|24\.990|12000|Proveedor Ficticio/), 'la IA solo recibe códigos y descripciones');
+  assert.equal(await page.locator('.visit-draft-block').count(), 2 + 3 + 1);
+  assert.match(await page.locator('.visit-draft-block').nth(3).innerText(), /Por cotizar/);
+  assert.match(await page.locator('.visit-draft-block').nth(2).innerText(), /24\.990/);
+  assert.match(await page.locator('.visit-draft-block').nth(4).locator('input').first().inputValue(), /proyectista/);
+  for (const block of await page.locator('.visit-draft-block').all()) await block.getByRole('button', {name: 'Aceptar'}).click();
+  await page.getByRole('button', {name: /Resumen/}).first().click(); await page.getByRole('button', {name: /Propuesta/}).first().click();
+  await page.getByRole('button', {name: 'Crear propuesta'}).click();
+  await page.locator('.proposal-total').waitFor();
+  const items = await page.evaluate(async () => (await (await import('/js/store.js')).all('reports')).find(r => r.template === 'proposal').proposalItems.map(i => [i.description, i.code, i.price, i.pending]));
+  assert.deepEqual(items.map(i => i[3]), ['', '1', '']); assert.equal(items[0][2], '24990'); assert.equal(items[2][2], '890'); assert.match(items[2][0], /proyectista/);
+  await page.getByText(/más de 60 días/).first().waitFor();
+  // Agregar desde la lista a mano
+  await page.getByRole('button', {name: 'Agregar desde mi lista de precios'}).click();
+  await page.fill('#price-q', 'hora'); await page.locator('.price-hit', {hasText: 'Hora de electricista'}).click();
+  await page.locator('#toast.visible', {hasText: 'Partida agregada'}).waitFor();
+  assert.equal(await page.locator('.repeat-card').count(), 4);
   assert.deepEqual(page.errors, []); await context.close();
 });

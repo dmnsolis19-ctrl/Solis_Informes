@@ -1,9 +1,13 @@
 // Visita guiada a terreno: de las fotos y la conversación con el cliente a un resumen confirmado y una propuesta en borrador.
 // Todo se guarda en el propio levantamiento (informe «survey» en Borrador), así que se puede cerrar la app y seguir después.
-import {escapeHtml as e,safeImage,uid,localDate,fmtDate} from './domain.js';
+import {escapeHtml as e,safeImage,uid,localDate,fmtDate,money} from './domain.js';
 import {selectCustomer,selectSite,newCatalog} from './catalogs.js';
 import {proposalFromSurvey} from './operations.js';
 import {bindPad} from './signature-ui.js';
+import {api,syncState} from './sync.js';
+import {recordAudio,stopCapture,blobData} from './field-tools.js';
+import {activePrices,lookupPrice,searchPrices,isStale,priceAge} from './pricing.js';
+import {parseQuoteDraft,newQuoteDraft,claudeQuoteBrief,quoteLimits,acceptedItems} from './quote-draft.js';
 import {ORIGINS,RIC_STATES,UNKNOWN,VISIT_STEPS,jobTypes,jobType,defaultRic,newFieldVisit,normalizeFieldVisit,answerRows,pendingItems,formatAnswer,summaryText,digest,confirmationState,pickedPhotos,emptyStateHint} from './visit-types.js';
 
 const originLabel=v=>ORIGINS.find(o=>o[0]===v)?.[1]||'';
@@ -28,7 +32,7 @@ export function visitView(state){
 function visitBody(state){
   const r=state.report,v=visitOf(r),step=v.step,[key]=VISIT_STEPS[step];
   const stepper=`<ol class="visit-steps" aria-label="Pasos de la visita">${VISIT_STEPS.map(([k,label],i)=>`<li><button class="visit-step ${i===step?'on':''} ${i<step?'done':''}" data-action="visit-step" data-step="${i}" ${i===step?'aria-current="step"':''}><b>${i+1}</b><span>${e(label)}</span></button></li>`).join('')}</ol>`;
-  const body={cliente:stepClient,trabajo:stepJobs,fotos:stepPhotos,necesidad:stepNeed,datos:stepData,resumen:stepSummary,propuesta:stepProposal}[key](state,r,v);
+  const body={cliente:stepClient,trabajo:stepJobs,fotos:stepPhotos,necesidad:stepNeed,datos:stepData,borrador:stepDraft,resumen:stepSummary,propuesta:stepProposal}[key](state,r,v);
   const last=step===VISIT_STEPS.length-1;
   return `<header class="visit-head"><div><span class="eyebrow">Folio ${e(r.folio)}</span><h2>${e(r.customerCompany||'Cliente por definir')}</h2></div><div class="visit-head-actions"><span class="muted" id="save-status">Guardado en este dispositivo</span><button class="btn secondary" data-action="visit-exit">Salir y seguir después</button></div></header>${stepper}<div class="visit-card">${body}</div><footer class="visit-nav"><button class="btn secondary big" data-action="visit-prev" ${step===0?'disabled':''}>Atrás</button>${last?`<button class="btn primary big" data-action="visit-finish">Terminar visita</button>`:`<button class="btn primary big" data-action="visit-next">Siguiente</button>`}</footer>`;
 }
@@ -46,7 +50,7 @@ function stepPhotos(state,r,v){
   return `<h3>Fotos de la visita</h3><p class="muted">${r.photos.length} de ${MAX_PHOTOS} fotos.${near?` <b>Te quedan ${left}.</b>`:''}${full?' <b>Llegaste al máximo.</b>':''} Marca con el dedo lo importante.</p><div class="visit-camera-row"><label class="btn primary big ${full?'disabled':''}">Tomar foto<input type="file" accept="image/*" capture="environment" hidden data-visit-photos ${full?'disabled':''}></label><label class="btn secondary big ${full?'disabled':''}">Elegir de la galería<input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden data-visit-photos ${full?'disabled':''}></label></div><div class="visit-photos">${r.photos.map((p,i)=>`<figure class="visit-photo"><img src="${safeImage(p.dataUrl)}" alt="Foto ${i+1}"><figcaption><label class="field"><span>Qué muestra</span><input data-visit="photoCaption:${e(p.id)}" value="${e(p.caption)}" maxlength="240"></label><div class="visit-photo-actions"><button class="btn secondary" data-action="photo-annotate" data-index="${i}">Marcar</button><label class="check big"><input type="checkbox" data-visit-pick="${e(p.id)}" ${pickedPhotos(r,v).some(x=>x.id===p.id)?'checked':''}> Usar en la propuesta</label><button class="btn danger-ghost" data-action="visit-photo-remove" data-id="${e(p.id)}">Quitar</button></div></figcaption></figure>`).join('')||'<p class="muted">Aún no hay fotos.</p>'}</div>`;
 }
 function stepNeed(state,r,v){
-  return `<h3>¿Qué necesita el cliente?</h3><p class="muted">Escribe o dicta con el micrófono del teclado de la tablet. Cuenta lo que pidió con tus palabras.</p><label class="field"><span>Lo que pidió el cliente</span><textarea class="visit-need" rows="9" maxlength="8000" data-visit="needs" placeholder="Ejemplo: cotización para un circuito de iluminación y una derivación a tablero nuevo.">${e(v.needs)}</textarea></label><p class="muted">La grabación de audio dentro de la visita llega en una próxima versión.</p>`;
+  return `<h3>¿Qué necesita el cliente?</h3><p class="muted">Escribe, dicta con el micrófono del teclado o graba una nota de voz (hasta 3 minutos). Cuenta lo que pidió con tus palabras.</p><label class="field"><span>Lo que pidió el cliente</span><textarea class="visit-need" rows="9" maxlength="8000" data-visit="needs" placeholder="Ejemplo: cotización para un circuito de iluminación y una derivación a tablero nuevo.">${e(v.needs)}</textarea></label><section class="visit-audio"><h4>Notas de voz</h4><div class="visit-camera-row"><button class="btn secondary big" data-action="visit-rec-start">Grabar audio</button><button class="btn secondary big" data-action="visit-rec-stop">Detener</button><label class="btn secondary big">Cargar un audio<input type="file" accept="audio/*" hidden data-visit-audio></label></div><p id="visit-rec-status" class="muted" role="status"></p><div id="visit-audio"></div></section>`;
 }
 function answerControl(q,a){
   const sel=a.origin!=='verificar'&&a.value!=='';
@@ -66,15 +70,34 @@ function stepData(state,r,v){
 function ricBlock(v){
   return `<section class="visit-group"><h4>Lista de apoyo RIC</h4><p class="muted">Puntos para revisar en terreno. Es una ayuda tuya: completa la referencia (pliego o artículo) cuando la confirmes. La app no cita la norma.</p>${v.ric.map(p=>`<div class="visit-ric"><input class="visit-ric-label" data-visit="ricLabel:${e(p.id)}" value="${e(p.label)}" aria-label="Punto de verificación" maxlength="200"><div class="visit-choices">${RIC_STATES.map(s=>`<button class="visit-choice small ${p.state===s?'on':''}" data-action="visit-ric" data-id="${e(p.id)}" data-state="${e(s)}">${e(s)}</button>`).join('')}<button class="btn danger-ghost" data-action="visit-ric-remove" data-id="${e(p.id)}" aria-label="Quitar punto">Quitar</button></div><input data-visit="ricRef:${e(p.id)}" value="${e(p.ref)}" placeholder="Referencia (la completas tú)" maxlength="200" aria-label="Referencia"></div>`).join('')}<button class="btn secondary" data-action="visit-ric-add">Agregar punto</button></section>`;
 }
+const statusBtns=(kind,id,st)=>`<div class="visit-choices"><button class="visit-choice small ${st==='aceptado'?'on':''}" data-action="visit-draft-status" data-kind="${kind}" data-id="${e(id)}" data-status="aceptado">Aceptar</button><button class="visit-choice small ${st==='descartado'?'on unknown':''}" data-action="visit-draft-status" data-kind="${kind}" data-id="${e(id)}" data-status="descartado">Descartar</button></div>`;
+const cls=st=>st==='aceptado'?'ok':st==='descartado'?'off':'';
+function priceInfo(state,i){
+  const hit=i.code?lookupPrice(state.priceItems,i.code,state.companyId):null,today=localDate();
+  if(!hit)return `<span class="pill amber">Por cotizar</span>${i.code?'':' <small class="muted">sin código de tu lista</small>'}`;
+  return `<span class="pill green">${e(money(Number(hit.price)||0,state.companies?.find(c=>c.id===state.companyId)?.currency||'CLP'))}</span> <small class="muted">${e(hit.code)}${hit.priceDate?' · precio del '+e(fmtDate(hit.priceDate)):''}</small>${isStale(hit.priceDate,today)?` <span class="pill amber">hace ${priceAge(hit.priceDate,today)} días</span>`:''}`;
+}
+function stepDraft(state,r,v){
+  const qd=v.quoteDraft,online=navigator.onLine&&Boolean(syncState.user),prices=activePrices(state.priceItems,state.companyId);
+  const banner=v.aiRequested&&online?`<div class="visit-banner" role="status"><b>Volvió la conexión.</b> Pediste generar el borrador con IA. <button class="btn primary" data-action="visit-ai-run">Generar ahora</button> <button class="btn secondary" data-action="visit-ai-cancel">Ahora no</button></div>`:'';
+  const gen=online?`<button class="btn primary big" data-action="visit-ai-run">${qd&&qd.engine==='cloudflare'?'Generar de nuevo con IA':'Generar borrador con IA'}</button>`:`<button class="btn secondary big" data-action="visit-ai-request">${v.aiRequested?'Pedido: se generará cuando haya conexión':'Se generará cuando haya conexión'}</button>`;
+  const head=`<h3>Borrador de la cotización</h3><p class="muted">La IA propone alcance, exclusiones, partidas y preguntas pendientes. Tú aceptas, editas o descartas cada una. <b>Nunca escribe precios:</b> los pone tu lista por código; si no hay código, la partida queda «Por cotizar». Con ${prices.length} precios activos en tu lista.</p>${banner}<div class="visit-actions">${gen}<button class="btn secondary big" data-action="visit-claude-open">Armar con Claude (sin costo)</button><button class="btn secondary big" data-action="visit-draft-add">Agregar partida a mano</button></div>${v.aiRequested&&!online?'<p class="visit-warn">Sin conexión: cuando vuelva la señal te aviso y tú confirmas. No gasta IA por su cuenta.</p>':''}`;
+  if(!qd)return head+'<p class="muted">Todavía no hay borrador. Puedes generarlo, armarlo con Claude o seguir a mano: el resumen y la propuesta funcionan igual.</p>';
+  const txt=(label,key,b)=>b?`<section class="visit-draft-block ${cls(b.status)}"><label class="field"><span>${label}</span><textarea rows="5" data-visit="${key}" maxlength="4000">${e(b.text)}</textarea></label>${statusBtns(key==='dscope'?'scope':'exclusions','x',b.status)}</section>`:'';
+  const items=qd.items.map(i=>`<article class="visit-draft-block ${cls(i.status)}"><div class="form-grid"><label class="field wide"><span>Descripción</span><input data-visit="ditem-desc:${e(i.id)}" value="${e(i.description)}" maxlength="300"></label><label class="field"><span>Cantidad</span><input data-visit="ditem-qty:${e(i.id)}" value="${e(i.quantity)}" inputmode="decimal" placeholder="Falta definir"></label><label class="field"><span>Unidad</span><input data-visit="ditem-unit:${e(i.id)}" value="${e(i.unit)}" maxlength="20"></label><label class="field wide"><span>Código de tu lista de precios</span><select data-visit-code="${e(i.id)}"><option value="">Sin código (queda «Por cotizar»)</option>${prices.slice(0,400).map(p=>`<option value="${e(p.code)}" ${p.code===i.code?'selected':''}>${e(p.name)} · ${e(p.code)}</option>`).join('')}</select></label></div><p>${priceInfo(state,i)}${i.quantity===''?' <span class="pill amber">Falta la cantidad</span>':''}</p>${statusBtns('item',i.id,i.status)}</article>`).join('');
+  const qs=qd.questions.map(q=>`<article class="visit-draft-block ${cls(q.status)}"><label class="field"><span>Pregunta pendiente</span><input data-visit="dq:${e(q.id)}" value="${e(q.text)}" maxlength="240"></label>${statusBtns('question',q.id,q.status)}</article>`).join('');
+  const done=acceptedItems(v).length;
+  return `${head}<p class="muted">Origen: ${qd.engine==='cloudflare'?'IA de Cloudflare':qd.engine==='claude'?'Claude':'a mano'}${qd.at?' · '+e(new Date(qd.at).toLocaleString('es-CL',{dateStyle:'short',timeStyle:'short'})):''}. Aceptadas: ${done} partidas.</p>${qd.notes?.length?`<p class="visit-warn">${qd.notes.map(e).join(' ')}</p>`:''}${txt('Alcance propuesto','dscope',qd.scope)}${txt('Exclusiones propuestas','dexcl',qd.exclusions)}<h4>Partidas propuestas</h4>${items||'<p class="muted">Sin partidas.</p>'}<h4>Preguntas pendientes</h4>${qs||'<p class="muted">Sin preguntas.</p>'}`;
+}
 function stepSummary(state,r,v){
   const state2=confirmationState(r),pend=pendingItems(v),c=v.confirmation;
   const note=state2==='ok'?`<p class="visit-ok">Confirmado por ${e(c.name)} el ${e(new Date(c.at).toLocaleString('es-CL',{dateStyle:'short',timeStyle:'short'}))}.</p>`:state2==='stale'?`<p class="visit-warn"><b>Cambió algo después de la confirmación.</b> Muestra el resumen otra vez y pide una nueva firma.</p>`:'<p class="muted">Muéstrale este resumen al cliente para que confirme que se entendió bien.</p>';
   return `<h3>Resumen de la visita</h3>${note}${summaryHtml(r,v,{compact:true})}<div class="visit-actions"><button class="btn primary big" data-action="visit-confirm">${c?'Pedir nueva confirmación':'Confirmar con el cliente'}</button><button class="btn secondary big" data-action="visit-summary-print">Ver / imprimir resumen</button></div>${pend.length?'':'<p class="muted">No quedan datos pendientes.</p>'}`;
 }
 function stepProposal(state,r,v){
-  const hint=emptyStateHint(v),p=v.proposal,exists=p&&state.reports.some(x=>x.id===p.id&&!x._sync?.deleted);
+  const hint=emptyStateHint(v),n=acceptedItems(v).length,p=v.proposal,exists=p&&state.reports.some(x=>x.id===p.id&&!x._sync?.deleted);
   const warn=confirmationState(r)==='ok'?'':'<p class="visit-warn">El cliente aún no confirmó el resumen. Puedes crear la propuesta igual.</p>';
-  return `<h3>Propuesta</h3><p class="muted">Se crea una propuesta en Borrador con el cliente, el alcance, las fotos elegidas y una partida «Por cotizar» por cada trabajo. Tú pones los precios y la revisas.</p>${warn}${hint?`<p class="visit-warn">${e(hint)}</p>`:''}${exists?`<p class="visit-ok">Ya creaste la propuesta <b>${e(p.folio)}</b>.</p><button class="btn primary big" data-action="open" data-id="${e(p.id)}">Abrir la propuesta</button>`:`<button class="btn primary big" data-action="visit-make-proposal" ${hint?'disabled':''}>Crear propuesta</button>`}`;
+  return `<h3>Propuesta</h3><p class="muted">Se crea una propuesta en Borrador con el cliente, el alcance, las fotos elegidas y ${n?`las ${n} partidas que aceptaste (con el precio de tu lista; las que no tienen código quedan «Por cotizar»)`:'una partida «Por cotizar» por cada trabajo'}. Tú revisas todo antes de enviar.</p>${warn}${hint?`<p class="visit-warn">${e(hint)}</p>`:''}${exists?`<p class="visit-ok">Ya creaste la propuesta <b>${e(p.folio)}</b>.</p><button class="btn primary big" data-action="open" data-id="${e(p.id)}">Abrir la propuesta</button>`:`<button class="btn primary big" data-action="visit-make-proposal" ${hint?'disabled':''}>Crear propuesta</button>`}`;
 }
 
 // ---------- Resumen (pantalla, confirmación e impresión) ----------
@@ -89,7 +112,40 @@ export function visitSummaryDocument(r,v,company){
 }
 
 // ---------- Acciones ----------
-function refresh(ctx,{top=false}={}){const root=document.querySelector('#visit-root');if(root){root.innerHTML=visitBody(ctx.state);if(top)window.scrollTo(0,0);}else ctx.render();}
+function refresh(ctx,{top=false}={}){const root=document.querySelector('#visit-root');if(root){root.innerHTML=visitBody(ctx.state);if(top)window.scrollTo(0,0);afterVisitRender(ctx);}else ctx.render();}
+const stepKey=ctx=>VISIT_STEPS[ctx.state.report?.fieldVisit?.step]?.[0];
+/** Después de dibujar la pantalla: las notas de voz viven aparte (solo en este dispositivo) y se cargan al final. */
+export function afterVisitRender(ctx){if(ctx.state.view==='visit'&&stepKey(ctx)==='necesidad')void renderAudio(ctx);}
+export function handleVisitOnline(ctx){if(ctx.state.view==='visit'&&isVisit(ctx.state.report))refresh(ctx);}
+
+// ---------- Notas de voz (solo en este dispositivo; se transcriben cuando tú lo confirmas) ----------
+const audioKey=id=>'visitAudio:'+id;
+const audioList=async ctx=>(await ctx.db.meta(audioKey(ctx.state.report.id),[]))||[];
+let audioChain=Promise.resolve();
+const putAudio=(ctx,list)=>{const id=ctx.state.report.id;audioChain=audioChain.then(()=>ctx.db.setMeta(audioKey(id),list));return audioChain;};
+const canTranscribe=()=>navigator.onLine&&Boolean(syncState.user);
+async function renderAudio(ctx){
+  const box=document.querySelector('#visit-audio');if(!box)return;
+  const list=await audioList(ctx),waiting=list.filter(a=>a.audio&&!a.text);
+  box.innerHTML=(waiting.length&&canTranscribe()?`<div class="visit-banner" role="status"><b>Hay ${waiting.length} ${waiting.length===1?'audio':'audios'} por transcribir.</b> <button class="btn primary" data-action="visit-tr-run" data-id="all">Transcribir ahora</button></div>`:'')+
+  (list.map((a,i)=>`<article class="visit-draft-block" data-audio="${e(a.id)}"><p><b>Nota ${i+1}</b> <small class="muted">${e(new Date(a.at).toLocaleString('es-CL',{dateStyle:'short',timeStyle:'short'}))}</small></p>${a.audio?`<audio controls src="${e(a.audio)}"></audio>`:'<p class="muted">Audio borrado; queda el texto.</p>'}${a.text?`<label class="field"><span>Texto transcrito (revísalo antes de usarlo)</span><textarea rows="4" data-visit="atext:${e(a.id)}" maxlength="6000">${e(a.text)}</textarea></label><div class="visit-choices"><button class="btn primary" data-action="visit-tr-use" data-id="${e(a.id)}" ${a.used?'disabled':''}>${a.used?'Ya está en el texto':'Agregar al texto de la necesidad'}</button></div>${a.audio&&a.keep===null?`<p class="visit-warn">¿Qué hago con el audio? <button class="btn secondary" data-action="visit-tr-keep" data-id="${e(a.id)}" data-keep="1">Conservarlo</button> <button class="btn secondary" data-action="visit-tr-keep" data-id="${e(a.id)}" data-keep="0">Borrarlo</button></p>`:''}`:a.audio?(canTranscribe()?`<button class="btn secondary" data-action="visit-tr-run" data-id="${e(a.id)}">Transcribir</button>`:'<p class="muted">Se transcribirá cuando haya conexión; yo te aviso y tú confirmas.</p>'):''}<button class="btn danger-ghost" data-action="visit-tr-remove" data-id="${e(a.id)}">Quitar nota</button></article>`).join('')||'<p class="muted">Aún no hay notas de voz.</p>');
+}
+async function addAudio(ctx,audio){
+  cur(ctx);const list=await audioList(ctx);if(list.length>=6)throw new Error('Llegaste al máximo de 6 notas de voz en esta visita.');
+  list.push({id:uid(),audio,at:new Date().toISOString(),text:'',keep:null,used:false});await putAudio(ctx,list);await renderAudio(ctx);
+  const st=document.querySelector('#visit-rec-status');if(st)st.textContent=canTranscribe()?'Nota guardada en la tablet. Pulsa «Transcribir» cuando quieras.':'Nota guardada en la tablet. Se transcribirá cuando haya conexión.';
+}
+async function transcribe(ctx,ids){
+  if(!canTranscribe())throw new Error('Conecta internet e inicia sesión para transcribir. El audio queda guardado.');
+  const r=cur(ctx);let list=await audioList(ctx),done=0;
+  for(const a of list.filter(x=>x.audio&&!x.text&&(ids==='all'||x.id===ids))){
+    ctx.toast('Transcribiendo… puede tardar un poco.');
+    const res=await api('/api/transcribe',{companyId:r.companyId,audio:a.audio});a.text=String(res.text||'').trim()||'(No se entendió el audio. Graba de nuevo o escribe el texto.)';done++;
+    list=list.map(x=>x.id===a.id?a:x);await putAudio(ctx,list);
+  }
+  await renderAudio(ctx);if(done)ctx.toast('Revisa el texto antes de usarlo.');
+}
+
 function cur(ctx){const r=ctx.state.report;if(!isVisit(r))throw new Error('Abre una visita para continuar.');if(r.status!=='Borrador')throw new Error('La visita ya no está en Borrador.');return r;}
 function setStep(ctx,i){const r=cur(ctx);r.fieldVisit.step=Math.max(0,Math.min(VISIT_STEPS.length-1,i));ctx.markDirty();refresh(ctx,{top:true});}
 async function openVisit(ctx,id){
@@ -112,6 +168,11 @@ async function createVisit(ctx){
   selectCustomer(r,customer);r.title='Visita a terreno · '+customer.name;r.fieldVisit=newFieldVisit();
   ctx.markDirty();await ctx.persist();await ctx.reload();
   state.view='visit';ctx.render();window.scrollTo(0,0);
+}
+function quoteInput(ctx){
+  const {state}=ctx,r=state.report,v=r.fieldVisit,rows=answerRows(v),words=[...new Set((v.needs+' '+v.jobTypes.join(' ')).toLowerCase().split(/[^a-záéíóúñ0-9]+/).filter(w=>w.length>3))];
+  const codes=activePrices(state.priceItems,state.companyId).map(p=>({p,score:words.filter(w=>`${p.name} ${p.category}`.toLowerCase().includes(w)).length})).sort((a,b)=>b.score-a.score||a.p.name.localeCompare(b.p.name,'es')).slice(0,quoteLimits.maxCodes).map(x=>({code:x.p.code,description:x.p.name,unit:x.p.unit,category:x.p.category}));
+  return {customer:r.customerCompany,site:r.site,needs:v.needs,jobs:v.jobTypes.map(id=>jobType(id)?.label||id),answers:rows.flatMap(g=>g.items.filter(i=>i.known).map(i=>({label:`${g.title} · ${i.label}`,value:formatAnswer(i),origin:i.origin}))),unknown:pendingItems(v),ric:v.ric.map(p=>({label:p.label,state:p.state})),codes};
 }
 const setAnswer=(v,key,value,origin)=>{v.answers[key]={value,origin};};
 export async function handleVisitAction(button,ctx){
@@ -152,12 +213,47 @@ export async function handleVisitAction(button,ctx){
     const hint=emptyStateHint(v);if(hint)throw new Error(hint);
     button.disabled=true;
     try{
-      await ctx.persist();const company=ctx.company(),folio=await ctx.db.nextFolio('PR'),proposal=proposalFromSurvey(r,company,folio);
+      await ctx.persist();const company=ctx.company(),folio=await ctx.db.nextFolio('PR'),proposal=proposalFromSurvey(r,company,folio,ctx.state.priceItems.filter(x=>x.companyId===r.companyId),localDate());
       const saved=await ctx.db.saveEntity('reports',proposal);v.proposal={id:saved.id,folio:saved.folio};ctx.markDirty();await ctx.persist();await ctx.reload();
       ctx.toast('Propuesta creada en Borrador. Revisa las partidas y ponles precio.');await ctx.openReport(saved.id);ctx.state.tab=4;ctx.render();
     }finally{button.disabled=false;}
     return true;
   }
+  if(a==='visit-rec-start'){const st=document.querySelector('#visit-rec-status');if(st)st.textContent='Grabando… se detiene sola a los 3 minutos.';await recordAudio(audio=>{void addAudio(ctx,audio).catch(err=>ctx.toast(err.message,true));},err=>{if(st)st.textContent='';ctx.toast(err.message,true);});return true;}
+  if(a==='visit-rec-stop'){stopCapture();return true;}
+  if(a==='visit-tr-run'){button.disabled=true;try{await transcribe(ctx,button.dataset.id);}finally{button.disabled=false;}return true;}
+  if(a==='visit-tr-use'){const list=await audioList(ctx),n=list.find(x=>x.id===button.dataset.id);if(!n?.text)return true;v.needs=[v.needs.trim(),n.text.trim()].filter(Boolean).join('\n').slice(0,8000);n.used=true;await putAudio(ctx,list);ctx.markDirty();refresh(ctx);return true;}
+  if(a==='visit-tr-keep'){const list=await audioList(ctx),n=list.find(x=>x.id===button.dataset.id);if(n){if(button.dataset.keep==='1')n.keep=true;else{n.audio='';n.keep=false;}await putAudio(ctx,list);await renderAudio(ctx);}return true;}
+  if(a==='visit-tr-remove'){if(!window.confirm('¿Quitar esta nota de voz?'))return true;await putAudio(ctx,(await audioList(ctx)).filter(x=>x.id!==button.dataset.id));await renderAudio(ctx);return true;}
+  if(a==='visit-ai-request'){v.aiRequested=!v.aiRequested;ctx.markDirty();refresh(ctx);return true;}
+  if(a==='visit-ai-cancel'){v.aiRequested=false;ctx.markDirty();refresh(ctx);return true;}
+  if(a==='visit-ai-run'){
+    if(!canTranscribe())throw new Error('Necesitas conexión e iniciar sesión para usar la IA. Puedes pedirla para cuando vuelva la señal.');
+    if(!v.needs.trim()&&!Object.keys(v.answers).length)throw new Error('Cuenta primero qué necesita el cliente.');
+    if(acceptedItems(v).length&&!window.confirm('Ya aceptaste partidas. Generar de nuevo reemplaza el borrador. ¿Continuar?'))return true;
+    button.disabled=true;ctx.toast('Generando borrador… puede tardar un minuto.');
+    try{
+      const input=quoteInput(ctx),photos=pickedPhotos(r,v).filter(p=>String(p.dataUrl).startsWith('data:image/')&&String(p.dataUrl).length<=700000).slice(0,quoteLimits.maxPhotos).map(p=>({id:p.id,dataUrl:p.dataUrl}));
+      const res=await api('/api/ai/quote',{companyId:r.companyId,input,photos}),parsed=parseQuoteDraft(JSON.stringify(res.draft||{}),{codes:input.codes});parsed.notes.push(...(res.warnings||[]).slice(0,3));
+      if(!parsed.items.length&&!parsed.scope&&!parsed.exclusions&&!parsed.questions.length)throw new Error('La IA no devolvió un borrador utilizable. Prueba con más detalle.');
+      v.quoteDraft=newQuoteDraft(parsed,'cloudflare');v.aiRequested=false;ctx.markDirty();await ctx.persist();refresh(ctx);ctx.toast('Borrador listo. Revisa y acepta o descarta cada parte.');
+    }finally{button.disabled=false;}
+    return true;
+  }
+  if(a==='visit-claude-open'){
+    const input=quoteInput(ctx),brief=claudeQuoteBrief(input,pickedPhotos(r,v).length);
+    ctx.modal('Armar con Claude (sin costo)',`<p class="muted">1) Copia este texto y pégalo en una conversación con Claude (adjunta las fotos si quieres). 2) Pega abajo la respuesta de Claude. Tus precios y costos no van en el texto: solo los códigos de tu lista.</p><textarea id="claude-brief" rows="8" readonly>${e(brief)}</textarea><div class="modal-actions"><button class="btn secondary" data-action="visit-claude-copy">Copiar texto</button></div><label class="field"><span>Respuesta de Claude</span><textarea id="claude-reply" rows="8" placeholder="Pega aquí la respuesta completa"></textarea></label><div class="modal-actions"><button class="btn secondary" data-action="close-modal">Cancelar</button><button class="btn primary" data-action="visit-claude-apply">Usar la respuesta</button></div>`,{wide:true});
+    return true;
+  }
+  if(a==='visit-claude-copy'){const t=document.querySelector('#claude-brief');try{await navigator.clipboard.writeText(t.value);ctx.toast('Texto copiado.');}catch{t.select();ctx.toast('Selecciona y copia el texto.');}return true;}
+  if(a==='visit-claude-apply'){
+    const reply=document.querySelector('#claude-reply')?.value||'';if(reply.length>400000)throw new Error('La respuesta es demasiado larga.');
+    const input=quoteInput(ctx),parsed=parseQuoteDraft(reply,{codes:input.codes});
+    if(!parsed.items.length&&!parsed.scope&&!parsed.exclusions&&!parsed.questions.length)throw new Error('No encontré un borrador en esa respuesta. Pega el JSON completo que entregó Claude.');
+    v.quoteDraft=newQuoteDraft(parsed,'claude');ctx.markDirty();await ctx.persist();ctx.closeModal();refresh(ctx);ctx.toast('Borrador cargado. Revisa y acepta o descarta cada parte.');return true;
+  }
+  if(a==='visit-draft-add'){const q=v.quoteDraft||(v.quoteDraft={scope:null,exclusions:null,items:[],questions:[],notes:[],at:new Date().toISOString(),engine:'manual'});if(q.items.length>=60)throw new Error('Llegaste al máximo de partidas.');q.items.push({id:uid(),description:'Nueva partida',quantity:'1',unit:'un',code:'',status:'aceptado'});ctx.markDirty();refresh(ctx);return true;}
+  if(a==='visit-draft-status'){const q=v.quoteDraft;if(!q)return true;const {kind,id,status}=button.dataset;const target=kind==='scope'?q.scope:kind==='exclusions'?q.exclusions:kind==='item'?q.items.find(x=>x.id===id):q.questions.find(x=>x.id===id);if(target)target.status=target.status===status?'nuevo':status;ctx.markDirty();refresh(ctx);return true;}
   if(a==='visit-finish'){v.finished=true;ctx.markDirty();await ctx.persist();ctx.state.view='dashboard';ctx.render();window.scrollTo(0,0);ctx.toast('Visita terminada. Queda en tus informes como levantamiento.');return true;}
   return false;
 }
@@ -169,6 +265,10 @@ export function handleVisitInput(event,ctx){
   else if(spec==='needs')v.needs=t.value;
   else if(kind==='answer'){const prior=v.answers[key];if(t.value.trim()==='')v.answers[key]={value:'',origin:''};else v.answers[key]={value:t.value.slice(0,500),origin:prior&&prior.origin&&prior.origin!=='verificar'?prior.origin:'informado'};
    const box=t.closest('.visit-q'),q=jobTypes.flatMap(x=>x.questions).find(x=>x.key===key);if(box&&q){box.querySelector('.visit-origin')?.remove();box.querySelector('.visit-choice.unknown')?.classList.remove('on');box.querySelector('.visit-input')?.insertAdjacentHTML('afterend',originRow(q,v.answers[key]));box.classList.toggle('open',t.value.trim()==='');}}
+  else if(spec==='dscope'||spec==='dexcl'){const b=spec==='dscope'?v.quoteDraft?.scope:v.quoteDraft?.exclusions;if(b)b.text=t.value;}
+  else if(kind==='ditem-desc'||kind==='ditem-qty'||kind==='ditem-unit'){const i=v.quoteDraft?.items.find(x=>x.id===key);if(i){if(kind==='ditem-desc')i.description=t.value;else if(kind==='ditem-qty')i.quantity=t.value.replace(',','.').slice(0,20);else i.unit=t.value.slice(0,20);}}
+  else if(kind==='dq'){const q=v.quoteDraft?.questions.find(x=>x.id===key);if(q)q.text=t.value;}
+  else if(kind==='atext'){const id=key;void audioList(ctx).then(l=>{const n=l.find(x=>x.id===id);if(n){n.text=t.value;n.used=false;return putAudio(ctx,l);}});return true;}
   else if(kind==='ricLabel'){const p=v.ric.find(x=>x.id===key);if(p)p.label=t.value;}
   else if(kind==='ricRef'){const p=v.ric.find(x=>x.id===key);if(p)p.ref=t.value;}
   else if(kind==='photoCaption'){const p=r.photos.find(x=>x.id===key);if(p)p.caption=t.value;}
@@ -192,6 +292,14 @@ export async function handleVisitChange(event,ctx){
     const r=cur(ctx),site=ctx.state.sites.find(s=>s.id===t.value);
     if(site)selectSite(r,site,ctx.state.customers);else{r.siteRef='';}
     ctx.markDirty();refresh(ctx);return true;
+  }
+  if(t.matches?.('[data-visit-code]')){
+    const r=cur(ctx),i=r.fieldVisit.quoteDraft?.items.find(x=>x.id===t.dataset.visitCode),hit=t.value?lookupPrice(ctx.state.priceItems,t.value,r.companyId):null;
+    if(i){i.code=hit?hit.code:'';if(hit&&(!i.unit||i.unit==='un'))i.unit=hit.unit||i.unit;}ctx.markDirty();refresh(ctx);return true;
+  }
+  if(t.matches?.('[data-visit-audio]')){
+    const f=t.files?.[0];t.value='';if(!f)return true;if(f.size>4000000)throw new Error('El audio supera 4 MB. Usa una nota más corta.');
+    await addAudio(ctx,await blobData(f));return true;
   }
   if(t.id==='visit-customer'){document.querySelectorAll('[data-new-customer]').forEach(el=>{el.hidden=Boolean(t.value);});return true;}
   return false;

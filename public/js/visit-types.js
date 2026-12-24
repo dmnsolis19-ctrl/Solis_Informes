@@ -3,7 +3,8 @@
 export const ORIGINS = [['medido', 'Medido'], ['informado', 'Informado por el cliente'], ['estimado', 'Estimado'], ['verificar', 'Por verificar']];
 export const RIC_STATES = ['Revisado', 'Por verificar', 'No aplica'];
 export const UNKNOWN = 'No lo sé / por verificar';
-export const VISIT_STEPS = [['cliente', 'Cliente'], ['trabajo', 'Trabajo'], ['fotos', 'Fotos'], ['necesidad', 'Qué necesita'], ['datos', 'Datos'], ['resumen', 'Resumen'], ['propuesta', 'Propuesta']];
+export const VISIT_STEPS = [['cliente', 'Cliente'], ['trabajo', 'Trabajo'], ['fotos', 'Fotos'], ['necesidad', 'Qué necesita'], ['datos', 'Datos'], ['borrador', 'Borrador'], ['resumen', 'Resumen'], ['propuesta', 'Propuesta']];
+export const DRAFT_STATUS = ['nuevo', 'aceptado', 'descartado'];
 export const visitLimits = {needs: 8000, answer: 500, ric: 40, photoSkip: 24, answers: 80, jobTypes: 8};
 
 // Puntos de apoyo editables. Sin textos de la norma: la referencia (pliego, artículo) la completa cada persona.
@@ -50,7 +51,7 @@ export function defaultRic(ids = []) {
   return keys.map(k => ({id: 'ric-' + k, label: RIC_POINTS[k], state: 'Por verificar', ref: ''}));
 }
 export function newFieldVisit() {
-  return {version: 1, step: 0, jobTypes: [], needs: '', answers: {}, ric: [], photoSkip: [], confirmation: null, proposal: null, finished: false};
+  return {version: 1, step: 0, jobTypes: [], needs: '', answers: {}, ric: [], photoSkip: [], confirmation: null, proposal: null, finished: false, aiRequested: false, quoteDraft: null};
 }
 const str = (v, max) => typeof v === 'string' ? v.slice(0, max) : '';
 /** Copia segura de lo guardado: nunca lanza; descarta lo que no reconoce. */
@@ -73,7 +74,20 @@ export function normalizeFieldVisit(raw) {
   const p = raw.proposal;
   out.proposal = p && typeof p === 'object' && /^[A-Za-z0-9_-]{1,100}$/.test(p.id || '') ? {id: p.id, folio: str(p.folio, 150)} : null;
   out.finished = raw.finished === true;
+  out.aiRequested = raw.aiRequested === true;
+  out.quoteDraft = normalizeQuoteDraft(raw.quoteDraft);
   return out;
+}
+const okId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(v);
+const blockOf = b => b && typeof b === 'object' && typeof b.text === 'string' && b.text.trim() ? {text: b.text.slice(0, 4000), status: DRAFT_STATUS.includes(b.status) ? b.status : 'nuevo'} : null;
+/** Borrador de cotización (IA, Claude o manual): solo campos conocidos. Nunca lleva precios. */
+export function normalizeQuoteDraft(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const st = v => DRAFT_STATUS.includes(v) ? v : 'nuevo';
+  return {scope: blockOf(raw.scope), exclusions: blockOf(raw.exclusions),
+    items: (Array.isArray(raw.items) ? raw.items : []).slice(0, 60).filter(i => i && typeof i === 'object').map(i => ({id: okId(i.id) ? i.id : 'q-' + Math.random().toString(36).slice(2, 10), description: str(i.description, 300), quantity: str(i.quantity, 20), unit: str(i.unit, 20) || 'un', code: str(i.code, 60), status: st(i.status)})).filter(i => i.description.trim()),
+    questions: (Array.isArray(raw.questions) ? raw.questions : []).slice(0, 30).filter(q => q && typeof q === 'object').map(q => ({id: okId(q.id) ? q.id : 'q-' + Math.random().toString(36).slice(2, 10), text: str(q.text, 240), status: st(q.status)})).filter(q => q.text.trim()),
+    notes: (Array.isArray(raw.notes) ? raw.notes : []).slice(0, 6).map(n => str(n, 300)).filter(Boolean), at: str(raw.at, 40), engine: ['cloudflare', 'claude', 'manual'].includes(raw.engine) ? raw.engine : 'manual'};
 }
 /** Validación estricta del servidor: lanza con un mensaje claro si algo no corresponde. */
 export function validateFieldVisit(raw) {
@@ -92,6 +106,13 @@ export function validateFieldVisit(raw) {
   if (raw.photoSkip !== undefined && (!Array.isArray(raw.photoSkip) || raw.photoSkip.length > visitLimits.photoSkip || raw.photoSkip.some(x => typeof x !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(x)))) fail('selección de fotografías inválida.');
   const c = raw.confirmation;
   if (c !== null && c !== undefined && (typeof c !== 'object' || typeof c.name !== 'string' || c.name.length > 120 || !Number.isFinite(Date.parse(c.at)) || typeof c.signature !== 'string' || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$|^\/api\/files\/[a-f0-9]{64}$/.test(c.signature) || c.signature.length > 1000000 || typeof c.digest !== 'string' || c.digest.length > 16)) fail('confirmación del cliente inválida.');
+  const qd = raw.quoteDraft;
+  if (qd !== null && qd !== undefined) {
+    if (typeof qd !== 'object' || Array.isArray(qd) || !Array.isArray(qd.items) || qd.items.length > 60 || !Array.isArray(qd.questions) || qd.questions.length > 30) fail('borrador de cotización inválido.');
+    for (const i of qd.items) if (!i || typeof i.description !== 'string' || i.description.length > 300 || typeof i.quantity !== 'string' || i.quantity.length > 20 || typeof i.unit !== 'string' || i.unit.length > 20 || typeof i.code !== 'string' || i.code.length > 60 || !DRAFT_STATUS.includes(i.status) || Object.keys(i).some(k => !['id', 'description', 'quantity', 'unit', 'code', 'status'].includes(k))) fail('partida del borrador inválida.');
+    for (const q of qd.questions) if (!q || typeof q.text !== 'string' || q.text.length > 240 || !DRAFT_STATUS.includes(q.status)) fail('pregunta del borrador inválida.');
+    for (const b of [qd.scope, qd.exclusions]) if (b !== null && b !== undefined && (typeof b !== 'object' || typeof b.text !== 'string' || b.text.length > 4000 || !DRAFT_STATUS.includes(b.status))) fail('texto del borrador inválido.');
+  }
   const p = raw.proposal;
   if (p !== null && p !== undefined && (typeof p !== 'object' || !/^[A-Za-z0-9_-]{1,100}$/.test(p.id || '') || typeof p.folio !== 'string' || p.folio.length > 150)) fail('vínculo con la propuesta inválido.');
   const out = normalizeFieldVisit({...raw, confirmation: c ?? null, proposal: p ?? null});
@@ -117,6 +138,7 @@ export function pendingItems(visit) {
   const out = [];
   for (const g of answerRows(visit)) for (const i of g.items) if (!i.known) out.push(`${g.title}: ${i.label}`);
   for (const p of visit.ric) if (p.state === 'Por verificar') out.push(`Lista RIC: ${p.label}`);
+  for (const q of visit.quoteDraft?.questions || []) if (q.status === 'aceptado') out.push(`Pregunta pendiente: ${q.text}`);
   return out;
 }
 export function formatAnswer(item) { return item.known ? item.value + (item.unit ? ' ' + item.unit : '') : 'Por verificar'; }
