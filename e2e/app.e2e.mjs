@@ -2040,7 +2040,9 @@ test('agenda: agendo por teléfono, me avisa si se cruza, pregunto por mis días
   await mockServer(page, [{id: 'u-ana', email: 'ana@e.test', role: 'technician'}, {id: 'u-adm', email: 'adm@e.test', role: 'admin'}]);
   await openApp(page); await createCompany(page);
   await asUser(page, {id: 'u-adm', role: 'admin', email: 'adm@e.test', companyIds: ['*']});
+  await page.route('**/api/push/status', route => route.fulfill({contentType: 'application/json', body: JSON.stringify({enabled: false, publicKey: '', devices: 0, leadMinutes: 60})}));
   await goto(page, 'Agenda');
+  await page.locator('.agenda-push', {hasText: 'todavía no están activados'}).waitFor();
   const iso = n => { const d = new Date(Date.now() + n * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const day = iso(3), day2 = iso(4);
   const book = async (date, time, mins, who, job) => {
@@ -2052,9 +2054,14 @@ test('agenda: agendo por teléfono, me avisa si se cruza, pregunto por mis días
     await page.fill('#agenda-form [name=scope]', 'Trabajo ficticio: revisar tablero y luminarias.');
   };
   await book(day, '09:00', 120, 'Cliente Ficticio Uno', 'Tablero nuevo o derivación');
+  await page.fill('#agenda-form [name=place]', 'Av. Ficticia 123, Santiago');
   await page.getByRole('button', {name: 'Guardar cita'}).click();
   await page.locator('#toast.visible', {hasText: 'Cita agendada'}).waitFor();
   await page.locator('.agenda-day', {hasText: 'Cliente Ficticio Uno'}).waitFor();
+  const card = page.locator('[data-planner-visit]', {hasText: 'Cliente Ficticio Uno'});
+  assert.equal(await card.locator('a[href="tel:+56955550000"]').count(), 1);
+  assert.match(await card.locator('a', {hasText: 'WhatsApp'}).getAttribute('href'), /^https:\/\/wa\.me\/56955550000$/);
+  assert.match(await card.locator('a', {hasText: 'Cómo llegar'}).getAttribute('href'), /google\.com\/maps\/search\/\?api=1&query=Av\.%20Ficticia%20123%2C%20Santiago/);
   // segunda cita que se cruza con la primera: la app avisa
   await book(day, '10:00', 60, 'Cliente Ficticio Dos', 'Visita técnica');
   await page.locator('#agenda-hint.warn', {hasText: 'Se cruza con'}).waitFor();
@@ -2078,5 +2085,30 @@ test('agenda: agendo por teléfono, me avisa si se cruza, pregunto por mis días
   // iniciar la visita desde la agenda crea el informe
   await page.locator('[data-planner-visit]', {hasText: 'Cliente Ficticio Uno'}).getByRole('button', {name: 'Iniciar visita'}).click();
   await page.locator('.editor-grid').waitFor({timeout: 20000});
+  assert.deepEqual(page.errors, []); await context.close();
+});
+
+test('avisos de agenda: activo, mando un aviso de prueba y desactivo en este dispositivo', async () => {
+  const {context, page} = await newPage({viewport: {width: 1100, height: 800}});
+  await page.addInitScript(() => {
+    let perm = 'default', current = null;
+    Object.defineProperty(Notification, 'permission', {get: () => perm}); Notification.requestPermission = async () => (perm = 'granted');
+    const fake = {getSubscription: async () => current, subscribe: async opts => { window.__subscribeKey = opts.applicationServerKey.length; current = {endpoint: 'https://fcm.googleapis.com/fcm/send/ficticio', toJSON: () => ({endpoint: 'https://fcm.googleapis.com/fcm/send/ficticio', keys: {p256dh: 'p'.repeat(87), auth: 'a'.repeat(22)}}), unsubscribe: async () => { current = null; return true; }}; return current; }};
+    Object.defineProperty(ServiceWorkerRegistration.prototype, 'pushManager', {get: () => fake});
+  });
+  await mockServer(page); await openApp(page); await createCompany(page);
+  await asUser(page, {id: 'u-adm', role: 'admin', email: 'adm@e.test', companyIds: ['*']});
+  const calls = [];
+  await page.route('**/api/push/**', route => { const u = new URL(route.request().url()).pathname; calls.push(u); route.fulfill({contentType: 'application/json', body: JSON.stringify(u.endsWith('status') ? {enabled: true, publicKey: 'B' + 'A'.repeat(86), devices: 0, leadMinutes: 60} : {ok: true, sent: 1})}); });
+  await goto(page, 'Agenda');
+  await page.getByRole('button', {name: 'Activar avisos'}).click();
+  await page.locator('#toast.visible', {hasText: 'Avisos activados'}).waitFor();
+  assert.equal(await page.evaluate(() => window.__subscribeKey), 65, 'la llave pública del servidor se entrega al navegador');
+  await page.getByText(/resumen de tus citas cada mañana y un recordatorio 60 min antes/).waitFor();
+  await page.getByRole('button', {name: 'Enviar aviso de prueba'}).click();
+  await page.locator('#toast.visible', {hasText: 'Aviso enviado'}).waitFor();
+  await page.getByRole('button', {name: 'Desactivar'}).click();
+  await page.getByRole('button', {name: 'Activar avisos'}).waitFor();
+  assert.deepEqual(calls.filter(c => !c.endsWith('status')), ['/api/push/subscribe', '/api/push/test', '/api/push/unsubscribe']);
   assert.deepEqual(page.errors, []); await context.close();
 });
