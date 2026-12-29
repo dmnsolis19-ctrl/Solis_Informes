@@ -2034,3 +2034,49 @@ test('lista de precios + borrador con IA + audio: importo precios, la IA propone
   assert.equal(await page.locator('.repeat-card').count(), 4);
   assert.deepEqual(page.errors, []); await context.close();
 });
+
+test('agenda: agendo por teléfono, me avisa si se cruza, pregunto por mis días ocupados y la visita se inicia desde ahí', async () => {
+  const {context, page} = await newPage({viewport: {width: 1100, height: 800}});
+  await mockServer(page, [{id: 'u-ana', email: 'ana@e.test', role: 'technician'}, {id: 'u-adm', email: 'adm@e.test', role: 'admin'}]);
+  await openApp(page); await createCompany(page);
+  await asUser(page, {id: 'u-adm', role: 'admin', email: 'adm@e.test', companyIds: ['*']});
+  await goto(page, 'Agenda');
+  const iso = n => { const d = new Date(Date.now() + n * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const day = iso(3), day2 = iso(4);
+  const book = async (date, time, mins, who, job) => {
+    await page.getByRole('button', {name: 'Agendar', exact: true}).first().click();
+    await page.locator('#agenda-form').waitFor();
+    await page.fill('#agenda-form [name=dueDate]', date); if (time) await page.fill('#agenda-form [name=startTime]', time);
+    await page.selectOption('#agenda-form [name=durationMinutes]', String(mins));
+    await page.fill('#agenda-form [name=jobType]', job); await page.fill('#agenda-form [name=contactName]', who); await page.fill('#agenda-form [name=contactPhone]', '+56 9 5555 0000');
+    await page.fill('#agenda-form [name=scope]', 'Trabajo ficticio: revisar tablero y luminarias.');
+  };
+  await book(day, '09:00', 120, 'Cliente Ficticio Uno', 'Tablero nuevo o derivación');
+  await page.getByRole('button', {name: 'Guardar cita'}).click();
+  await page.locator('#toast.visible', {hasText: 'Cita agendada'}).waitFor();
+  await page.locator('.agenda-day', {hasText: 'Cliente Ficticio Uno'}).waitFor();
+  // segunda cita que se cruza con la primera: la app avisa
+  await book(day, '10:00', 60, 'Cliente Ficticio Dos', 'Visita técnica');
+  await page.locator('#agenda-hint.warn', {hasText: 'Se cruza con'}).waitFor();
+  await page.getByRole('button', {name: 'Guardar cita'}).click();
+  await page.locator('.agenda-day', {hasText: 'Cliente Ficticio Dos'}).waitFor();
+  // día completo ocupado
+  await book(day2, '', 480, 'Cliente Ficticio Tres', 'Instalación');
+  await page.getByRole('button', {name: 'Guardar cita'}).click();
+  await page.locator('.agenda-day', {hasText: 'Cliente Ficticio Tres'}).waitFor();
+  // pregunta de disponibilidad
+  const d1 = +day.slice(8), d2 = +day2.slice(8);
+  await page.fill('#agenda-ask', `¿tengo ocupado el ${d1} y el ${d2}?`);
+  await page.getByRole('button', {name: 'Consultar'}).click();
+  const answer = page.locator('.agenda-answer'); await answer.waitFor();
+  const text = await answer.innerText();
+  assert.match(text, /ocupado en parte/); assert.match(text, /ocupado todo el día/); assert.match(text, /Próximos días libres/);
+  assert.match(text, /Libres: ana@e\.test/, 'dice quién está libre ese día');
+  // la cita persiste con sus datos y se ve en el Planner
+  const saved = await page.evaluate(async () => (await (await import('/js/store.js')).all('workOrders')).filter(w => w.agenda === '1').map(w => [w.name, w.startTime, w.durationMinutes, w.contactPhone, w.type, w.status]));
+  assert.equal(saved.length, 3); assert.deepEqual(saved.find(s => /Uno/.test(s[0])).slice(1), ['09:00', '120', '+56 9 5555 0000', 'Orden de trabajo', 'Planificada']);
+  // iniciar la visita desde la agenda crea el informe
+  await page.locator('[data-planner-visit]', {hasText: 'Cliente Ficticio Uno'}).getByRole('button', {name: 'Iniciar visita'}).click();
+  await page.locator('.editor-grid').waitFor({timeout: 20000});
+  assert.deepEqual(page.errors, []); await context.close();
+});
