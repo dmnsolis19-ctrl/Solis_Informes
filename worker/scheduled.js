@@ -86,7 +86,7 @@ export function buildDigest(user, data, today, nowMs) {
   if (!alerts.length && !orders.length && !shares.length && !weekly.length) return null;
   const sections = [];
   if (alerts.length) sections.push(`Alertas (${alerts.length})\n` + more(alerts, 15, a => `  • [${a.priority}] ${a.title} — ${a.detail}`).join('\n'));
-  if (orders.length) sections.push(`Órdenes y mantenimientos (${orders.length})\n` + more(orders, 15, o => `  • ${o.dueDate < today ? 'VENCIDA ' : ''}${o.dueDate} · ${o.name || 'Sin nombre'}${o.owner ? ' · ' + o.owner : ''}`).join('\n'));
+  if (orders.length) sections.push(`Órdenes y mantenimientos (${orders.length})\n` + more(orders, 15, o => `  • ${o.dueDate < today ? 'VENCIDA ' : ''}${o.dueDate}${/^\d{2}:\d{2}$/.test(o.startTime || '') ? ' ' + o.startTime : ''} · ${o.name || 'Sin nombre'}${o.contactPhone ? ' · ' + String(o.contactPhone).slice(0, 40) : ''}${o.owner ? ' · ' + o.owner : ''}`).join('\n'));
   if (shares.length) sections.push(`Enlaces compartidos que vencen en 3 días (${shares.length})\n` + more(shares, 10, s => `  • Informe ${s.report_id.slice(0, 8)} — vence el ${localDay(new Date(s.expires_at), data.timeZone)}`).join('\n'));
   sections.push(...weekly);
   const total = alerts.length + orders.length + shares.length + weekly.length;

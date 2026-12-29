@@ -1,3 +1,10 @@
+# 3.26.0 · Agenda de la empresa · 29 de diciembre de 2026
+
+- **Agenda** multiusuario: agendar citas rápidas (fecha, hora, duración, tipo de trabajo, cliente o contacto, lugar, descripción, técnico), aviso de cruces de horario y de días llenos, y vista por persona o de toda la empresa.
+- Pregunta de disponibilidad en lenguaje natural («¿tengo ocupado el 7 y el 8?») con días libres sugeridos y personas libres; sin IA, sin costo y sin conexión.
+- Las citas son visitas (`workOrders`) marcadas `agenda`: aparecen en el Planner, se inician y reprograman igual; nuevos campos hora, duración, contacto, teléfono, lugar y tipo de trabajo. Sin migración.
+- «Tu agenda» en la Vista general y hora/teléfono en el resumen diario por correo.
+
 # 3.25.0 · Visita → Cotización completa: lista de precios, borrador con IA y audio · 24 de diciembre de 2026
 
 - **Lista de precios** por empresa (nuevo tipo de registro `priceItems`, migración 0008): importación desde Excel/CSV con vista previa, aviso de precios de más de 60 días, costo y proveedor solo internos (no salen en PDF, enlace público, portal ni IA; los técnicos los reciben vacíos).

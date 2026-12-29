@@ -1,7 +1,7 @@
 import {searchAll} from './insights.js';
 import {syncState} from './sync.js';
 import {escapeHtml as e,templates} from './domain.js';
-const destinations=[['dashboard','Vista general'],['reports','Informes'],['templates','Plantillas y favoritos'],['directory','Clientes e instalaciones'],['equipment','Equipos e historial'],['sync','Sincronización y copias resguardadas'],['diagnostics','Configuración y diagnóstico']];
+const destinations=[['dashboard','Vista general'],['agenda','Agenda'],['reports','Informes'],['templates','Plantillas y favoritos'],['directory','Clientes e instalaciones'],['equipment','Equipos e historial'],['sync','Sincronización y copias resguardadas'],['diagnostics','Configuración y diagnóstico']];
 export const searchText=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 export function commandItems(state,query=''){const needle=searchText(query),nav=destinations.map(([view,label])=>({label,detail:'Ir a sección',action:'nav',view})),extra=[['reliability','Confiabilidad y horómetro'],['parts','Repuestos e insumos'],['instruments','Instrumentos y calibración'],['contracts','Contratos y SLA'],['priceItems','Lista de precios'],['planner','Planner de mantenimiento']].map(([view,label])=>({label,detail:'Ir a sección',action:'nav',view}));
  if(query.trim().length>=2){const found=searchAll(state,query,40).map(r=>({label:r.label,detail:r.group+' · '+r.detail,action:r.action==='equipment'?'catalog-history':['customer','site'].includes(r.action)?'nav':r.action,view:['customer','site'].includes(r.action)?'directory':r.view,id:r.id}));return [...[...nav,...extra].filter(x=>searchText(x.label).includes(needle)),...found].slice(0,45);}
