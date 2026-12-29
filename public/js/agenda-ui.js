@@ -15,6 +15,42 @@ const scopeKey=(state,scope)=>scope==='me'?(myKey()||'all'):scope;
 const scopeName=(state,scope)=>scope==='all'?'toda la empresa':scope==='me'?'tú':people(state).find(p=>p.id===scope)?.name||scope;
 let peopleFor='';
 export async function ensureAgendaPeople(ctx){const key=ctx.state.companyId+'|'+(syncState.user?.id||'');if(!syncState.user||!navigator.onLine||key===peopleFor)return false;peopleFor=key;try{ctx.state.people=(await api('/api/people?companyId='+ctx.state.companyId)).users||[];}catch{ctx.state.people=ctx.state.people||[];}return true;}
+// ---------- Avisos en el teléfono (push) ----------
+const pushSupported=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const keyBytes=text=>{const s=text.replace(/-/g,'+').replace(/_/g,'/');return Uint8Array.from(atob(s+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));};
+let pushLoaded='';
+export async function ensureAgendaPush(ctx){
+  const key=(syncState.user?.id||'')+'|'+navigator.onLine;if(pushLoaded===key)return false;pushLoaded=key;const info={supported:pushSupported()};
+  if(!syncState.user||!navigator.onLine){info.mode=syncState.user?'offline':'signedout';ctx.state.pushInfo=info;return true;}
+  try{const r=await api('/api/push/status');Object.assign(info,{enabled:r.enabled,publicKey:r.publicKey,lead:r.leadMinutes,devices:r.devices});}catch{info.mode='error';}
+  if(info.supported&&info.enabled){try{info.subscribed=!!(await (await navigator.serviceWorker.ready).pushManager.getSubscription());}catch{info.subscribed=false;}info.permission=Notification.permission;}
+  ctx.state.pushInfo=info;return true;
+}
+function pushCard(state){
+  const i=state.pushInfo;if(!i)return '';
+  let text='',buttons='';
+  if(i.mode==='signedout')return '';
+  if(i.mode==='offline')text='Conéctate a internet para administrar los avisos de este dispositivo.';
+  else if(i.mode==='error')text='No pude consultar los avisos. Intenta de nuevo más tarde.';
+  else if(!i.enabled)text=['admin'].includes(syncState.user?.role)?'Los avisos todavía no están activados en el servidor. Las instrucciones están en ACTUALIZAR_v3.27.0.md (llaves VAPID).':'Los avisos todavía no están activados en el servidor. Pídele al administrador que los active.';
+  else if(!i.supported)text='Este navegador no permite avisos. En iPhone, instala la app primero: Compartir → «Agregar a inicio», y ábrela desde el ícono.';
+  else if(i.permission==='denied')text='Bloqueaste las notificaciones de este navegador. Actívalas en los ajustes del navegador o del teléfono y vuelve aquí.';
+  else if(i.subscribed){text=`Los avisos están activos en este dispositivo: resumen de tus citas cada mañana${i.lead?` y un recordatorio ${i.lead} min antes de cada cita con hora`:''}.`;buttons='<button class="btn secondary small" data-action="agenda-push-test">Enviar aviso de prueba</button><button class="btn secondary small" data-action="agenda-push-off">Desactivar</button>';}
+  else{text='Recibe un aviso en este dispositivo con tus citas del día y un recordatorio antes de cada una.';buttons='<button class="btn primary small" data-action="agenda-push-on">Activar avisos</button>';}
+  return `<div class="agenda-push" role="region" aria-label="Avisos en este dispositivo"><p>${e(text)}</p>${buttons?`<div class="button-row">${buttons}</div>`:''}</div>`;
+}
+async function pushOn(ctx){
+  const i=ctx.state.pushInfo;if(!i?.enabled||!pushSupported())throw new Error('Este dispositivo no puede recibir avisos.');
+  const perm=await Notification.requestPermission();if(perm!=='granted'){i.permission=perm;ctx.render();throw new Error('No diste permiso para las notificaciones.');}
+  const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(i.publicKey)});
+  const j=sub.toJSON();await api('/api/push/subscribe',{endpoint:j.endpoint,keys:j.keys});i.subscribed=true;i.permission='granted';ctx.render();ctx.toast('Avisos activados en este dispositivo.');
+}
+async function pushOff(ctx){
+  const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
+  if(sub){try{await api('/api/push/unsubscribe',{endpoint:sub.endpoint});}catch{}await sub.unsubscribe();}
+  ctx.state.pushInfo.subscribed=false;ctx.render();ctx.toast('Avisos desactivados en este dispositivo.');
+}
 const canAssign=()=>['admin','supervisor'].includes(syncState.user?.role||'');
 
 function selector(state,u){
@@ -32,6 +68,7 @@ export function agendaView(state){
   const withItems=dates.filter(d=>list.some(v=>v.dueDate===d)),next=nextFree(list,today,{count:3});
   const answerBox=ans?`<div class="agenda-answer" role="status"><b>Respuesta</b><p>${e(describeAnswer(ans.data,ans.who)).replace(/\n/g,'<br>')}</p>${ans.data.suggestions.length?`<div class="button-row">${ans.data.suggestions.slice(0,4).map(d=>`<button class="btn secondary small" data-action="agenda-new" data-date="${e(d)}">Agendar el ${e(shortLabel(d))}</button>`).join('')}</div>`:''}</div>`:'';
   return `<section class="panel agenda-panel"><div class="panel-heading"><div><h2>Agenda</h2><p>Citas de ${e(scopeName(state,u.scope))}. Se guardan en este equipo y se sincronizan cuando hay conexión.</p></div><button class="btn primary big" data-action="agenda-new">Agendar</button></div>
+  ${pushCard(state)}
   <form class="agenda-ask" data-agenda-form="ask" novalidate><label class="field wide"><span>Pregunta de disponibilidad</span><input id="agenda-ask" name="q" value="${e(u.text)}" placeholder="Ejemplo: ¿tengo ocupado el 7 y el 8?" autocomplete="off" maxlength="200"></label><button class="btn primary" data-action="agenda-ask" type="submit">Consultar</button></form>${answerBox}
   <div class="agenda-tools">${selector(state,u)}<div class="seg" role="group" aria-label="Días a mostrar">${DAYS_SHOWN.map(n=>`<button class="seg-btn" data-action="agenda-days" data-n="${n}" aria-pressed="${n===u.days}">${n} días</button>`).join('')}</div></div>
   ${next.length?`<p class="muted">Próximos días libres: ${next.map(s=>`<button class="link-btn" data-action="agenda-new" data-date="${e(s.date)}">${e(shortLabel(s.date))}</button>`).join(' · ')}</p>`:''}
@@ -90,6 +127,9 @@ export async function handleAgendaAction(a,button,ctx){
   if(a==='agenda-new'){await ensureAgendaPeople(ctx);newDialog(ctx,button.dataset.date||'');return true;}
   if(a==='agenda-save'){await saveNew(ctx,button);return true;}
   if(a==='agenda-ask'){ask(ctx);return true;}
+  if(a==='agenda-push-on'){button.disabled=true;try{await pushOn(ctx);}finally{button.disabled=false;}return true;}
+  if(a==='agenda-push-off'){await pushOff(ctx);return true;}
+  if(a==='agenda-push-test'){button.disabled=true;try{await api('/api/push/test',{});ctx.toast('Aviso enviado: debería llegar en unos segundos.');}finally{button.disabled=false;}return true;}
   if(a==='agenda-days'){u.days=Math.max(7,Math.min(60,Number(button.dataset.n)||14));ctx.render();return true;}
   return false;
 }

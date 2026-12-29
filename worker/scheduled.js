@@ -1,6 +1,7 @@
 // Tareas diarias: limpieza de enlaces caducados, respaldo de datos y resumen de pendientes por correo.
 import {evaluateAlerts, latestReports, isPlannerPlan} from '../public/js/operations.js';
 import {instrumentAlerts, lowParts, contractStatus} from '../public/js/insights.js';
+import {runAgendaPush} from './push.js';
 
 const DAY = 86400000;
 export const retention = {sharesAfterExpiryDays: 30, backupDays: 14};
@@ -121,14 +122,20 @@ export async function sendDigests(env, now = new Date()) {
   return {sent};
 }
 
-export async function runScheduled(env, now = new Date()) {
+/** Un cron con hora «*» o varias horas (por ejemplo cada 15 minutos) solo envía los recordatorios de la agenda; el diario hace todo. */
+export const isFrequentCron = cron => { const f = String(cron || '').trim().split(/\s+/); return f.length >= 5 && /[*,]/.test(f[1]); };
+
+export async function runScheduled(env, now = new Date(), cron = '') {
   if (!env.DB) return {};
   const result = {};
+  try { await env.DB.prepare('DELETE FROM notification_log WHERE day<?').bind(localDay(new Date(now.getTime() - 30 * DAY), safeZone(env.TIMEZONE || 'America/Santiago'))).run(); } catch (error) { log('notification_log', error); }
+  if (isFrequentCron(cron)) { try { result.push = await runAgendaPush(env, now, {morning: false, timeZone: safeZone(env.TIMEZONE || 'America/Santiago')}); } catch (error) { log('push', error); } return result; }
   await env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE expires_at<?').bind(now.getTime()), env.DB.prepare('DELETE FROM rate_limits WHERE expires_at<?').bind(now.getTime() - DAY), env.DB.prepare('DELETE FROM client_errors WHERE created_at<?').bind(new Date(now.getTime() - 30 * DAY).toISOString())]);
   if (env.BUCKET) {
     try { result.sharesRemoved = await cleanupShares(env, now.getTime()); } catch (error) { log('shares', error); }
     try { result.backup = await backupWorkspaces(env, now); } catch (error) { log('backup', error); }
   }
   try { result.digests = await sendDigests(env, now); } catch (error) { log('digests', error); }
+  try { result.push = await runAgendaPush(env, now, {morning: true, timeZone: safeZone(env.TIMEZONE || 'America/Santiago')}); } catch (error) { log('push', error); }
   return result;
 }

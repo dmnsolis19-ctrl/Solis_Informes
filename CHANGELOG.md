@@ -1,3 +1,9 @@
+# 3.27.0 · Avisos push de la agenda y contacto rápido · 29 de diciembre de 2026
+
+- **Avisos push** (Web Push estándar con llaves VAPID propias, sin servicios de terceros ni costo): resumen de las citas de cada persona en la mañana y recordatorio antes de cada cita con hora. Se activan por dispositivo desde la Agenda, con aviso de prueba. Cifrado de extremo a extremo (RFC 8291) y firma VAPID; solo se envía a los servicios de avisos de los navegadores.
+- Migración 0009 (`push_subscriptions`). `scripts/vapid.mjs` genera las llaves; se guardan con `wrangler secret put`. Un cron frecuente opcional (`*/15 * * * *`) manda solo recordatorios; el diario sigue igual.
+- Botones **Llamar**, **WhatsApp** y **Cómo llegar** en las visitas con teléfono o dirección.
+
 # 3.26.0 · Agenda de la empresa · 29 de diciembre de 2026
 
 - **Agenda** multiusuario: agendar citas rápidas (fecha, hora, duración, tipo de trabajo, cliente o contacto, lugar, descripción, técnico), aviso de cruces de horario y de días llenos, y vista por persona o de toda la empresa.
